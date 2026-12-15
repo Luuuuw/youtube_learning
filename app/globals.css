@@ -24,6 +24,8 @@
     --input: 214.3 31.8% 91.4%;
     --ring: 222.2 84% 4.9%;
     --radius: 0.5rem;
+    --mist: 214 28% 58%;
+    --mist-text: 265 42% 46%;
   }
 
   .dark {
@@ -47,6 +49,8 @@
     --input: 0 0% 18%;
     --ring: 0 0% 83%;
     --radius: 0.5rem;
+    --mist: 0 0% 82%;
+    --mist-text: 265 55% 78%;
   }
 
   body {
@@ -218,6 +222,57 @@ input[type="range"]::-webkit-slider-thumb {
   background: hsl(var(--foreground));
   margin-top: -4px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
+@keyframes mistBreathe {
+  0%, 100% { opacity: 0.5; transform: scale(0.97); }
+  50% { opacity: 0.85; transform: scale(1.03); }
+}
+
+.subtitle-mist {
+  border-color: hsl(var(--mist) / 0.5);
+  background:
+    linear-gradient(
+      170deg,
+      hsl(var(--mist) / 0.16) 0%,
+      hsl(var(--mist) / 0.08) 45%,
+      hsl(var(--mist) / 0.12) 100%
+    ),
+    hsl(var(--card));
+  box-shadow:
+    0 0 0 1px hsl(var(--mist) / 0.14),
+    0 6px 20px -6px hsl(var(--mist) / 0.45),
+    0 0 28px hsl(var(--mist) / 0.2);
+}
+
+.subtitle-mist::before {
+  content: '';
+  position: absolute;
+  inset: -16px -12px;
+  border-radius: 24px;
+  background:
+    radial-gradient(55% 70% at 35% 45%, hsl(var(--mist) / 0.4), transparent 75%),
+    radial-gradient(50% 65% at 68% 55%, hsl(var(--mist) / 0.32), transparent 78%);
+  filter: blur(16px);
+  opacity: 0.7;
+  pointer-events: none;
+  z-index: -1;
+  animation: mistBreathe 7s ease-in-out infinite;
+}
+
+.subtitle-mist::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(120% 140% at 50% -10%, hsl(var(--mist) / 0.22), transparent 60%);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .subtitle-mist::before {
+    animation: none;
+  }
 }
 
 .line-clamp-2 {

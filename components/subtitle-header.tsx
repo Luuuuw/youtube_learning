@@ -7,7 +7,6 @@ import {
   Loader2,
   Pencil,
   Save,
-  Search,
   Subtitles,
   Tag,
   X,
@@ -30,8 +29,6 @@ interface SubtitleHeaderProps {
   onSave: () => void;
   onCancel: () => void;
   saving: boolean;
-  searchQuery: string;
-  onSearchChange: (query: string) => void;
   highlightEnabled: boolean;
   onToggleHighlight: () => void;
   onResumeAutoScroll: () => void;
@@ -53,8 +50,6 @@ export function SubtitleHeader({
   onSave,
   onCancel,
   saving,
-  searchQuery,
-  onSearchChange,
   highlightEnabled,
   onToggleHighlight,
   onResumeAutoScroll,
@@ -196,19 +191,6 @@ export function SubtitleHeader({
       {tab === 'subtitles' && translateError && (
         <div className="text-xs text-red-500 dark:text-red-400 bg-red-50 dark:bg-red-900/20 px-2 py-1.5 rounded-md">
           {translateError}
-        </div>
-      )}
-
-      {tab === 'subtitles' && !editMode && (
-        <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder="搜索字幕..."
-            value={searchQuery}
-            onChange={(e) => onSearchChange(e.target.value)}
-            className="w-full pl-8 pr-3 py-1.5 bg-muted border border-border rounded-md text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-          />
         </div>
       )}
     </div>

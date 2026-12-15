@@ -45,15 +45,6 @@ interface SubtitlePanelProps {
 
 type TabType = 'subtitles' | 'keyvocab';
 
-function useDebounce<T>(value: T, delay: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delay);
-    return () => clearTimeout(timer);
-  }, [value, delay]);
-  return debounced;
-}
-
 function getActiveWordIndex(
   text: string,
   currentTime: number,
@@ -138,14 +129,18 @@ const SubtitleRow = memo(function SubtitleRow({
         onClick={() => onClick(subtitle)}
         className={`rounded-xl border px-3 py-3 transition-all duration-200 ${
           isActive
-            ? 'border-primary/60 bg-primary/15 shadow-sm'
+            ? 'subtitle-mist'
             : 'border-border/60 bg-card hover:border-border hover:bg-muted/60'
         } ${editMode ? 'cursor-default' : 'cursor-pointer'}`}
       >
         <div className="mb-2 text-xs text-muted-foreground tabular-nums">
           {formatTime(subtitle.startTime)}
         </div>
-        <div className="text-sm leading-7 text-foreground break-words">
+        <div
+          className={`break-words text-sm leading-7 ${
+            isActive ? 'font-medium text-[hsl(var(--mist-text))]' : 'text-foreground'
+          }`}
+        >
           {renderSubtitleWords(subtitle.text, subtitle, isActive)}
         </div>
         {editMode ? (
@@ -181,12 +176,9 @@ export default function SubtitlePanel({
   subtitleOffset,
 }: SubtitlePanelProps) {
   const [showZh, setShowZh] = useState(true);
-  const [searchQuery, setSearchQuery] = useState('');
   const [tab, setTab] = useState<TabType>('subtitles');
   const [highlightEnabled, setHighlightEnabled] = useState(highlightWordsProp);
   const [preciseTime, setPreciseTime] = useState(currentTime);
-
-  const debouncedSearch = useDebounce(searchQuery, 300);
 
   useEffect(() => setHighlightEnabled(highlightWordsProp), [highlightWordsProp]);
 
@@ -286,20 +278,6 @@ export default function SubtitlePanel({
     return getActiveWordIndex(activeSubtitle.text, preciseTime, activeSubtitle.startTime, activeSubtitle.endTime, activeSubtitle.wordTimings);
   }, [activeSubtitle, preciseTime]);
 
-  const filteredSubtitles = useMemo(() => {
-    if (!debouncedSearch) return subtitles;
-    const q = debouncedSearch.toLowerCase();
-    return subtitles.filter(
-      (s) => s.text.toLowerCase().includes(q) || (getZhText(s)?.toLowerCase().includes(q) ?? false)
-    );
-  }, [debouncedSearch, subtitles, getZhText]);
-
-  const filteredIndexMap = useMemo(() => {
-    const map = new Map<number, number>();
-    filteredSubtitles.forEach((subtitle, index) => map.set(subtitle.id, index));
-    return map;
-  }, [filteredSubtitles]);
-
   const registerRowHeight = useCallback((_id: number, _height: number) => {}, []);
 
   const handleSubtitleClick = useCallback((subtitle: Subtitle) => {
@@ -331,7 +309,7 @@ export default function SubtitlePanel({
       const className = isCurrentWord
         ? 'bg-green-400/25 text-green-700 dark:text-green-300 rounded px-0.5 ring-2 ring-green-500/70 shadow-[0_0_6px_rgba(34,197,94,0.25)] transition-all duration-75 cursor-pointer'
         : highlightEnabled && cls.isKeyVocab
-          ? `${cls.bgColor} ${cls.color} rounded px-0.5 cursor-pointer transition-colors`
+          ? 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300 rounded px-0.5 cursor-pointer transition-colors'
           : 'hover:bg-primary/10 hover:underline underline-offset-2 px-0.5 rounded cursor-pointer transition-colors';
 
       return (
@@ -348,7 +326,7 @@ export default function SubtitlePanel({
     });
   }, [highlightEnabled, getWordClass, activeWordIdx]);
 
-  const activeVisibleIndex = activeSubtitle ? (filteredIndexMap.get(activeSubtitle.id) ?? -1) : -1;
+  const activeVisibleIndex = activeSubtitle ? activeIndex : -1;
 
   useEffect(() => {
     if (!autoScrollProp || !followActiveSubtitle || activeVisibleIndex < 0) return;
@@ -383,8 +361,6 @@ export default function SubtitlePanel({
         }}
         onCancel={cancelEditMode}
         saving={saving}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
         highlightEnabled={highlightEnabled}
         onToggleHighlight={() => setHighlightEnabled(!highlightEnabled)}
         onResumeAutoScroll={handleResumeAutoScroll}
@@ -399,13 +375,13 @@ export default function SubtitlePanel({
         className="flex-1 overflow-y-auto min-h-0"
       >
         {tab === 'subtitles' ? (
-          filteredSubtitles.length === 0 ? (
+          subtitles.length === 0 ? (
             <div className="px-3 py-12 text-center text-muted-foreground">
-              {subtitles.length === 0 ? '暂无字幕' : '没有匹配的字幕'}
+              暂无字幕
             </div>
           ) : (
             <div className="space-y-2 p-3">
-              {filteredSubtitles.map((subtitle) => {
+              {subtitles.map((subtitle) => {
                 const zhText =
                   editMode
                     ? editMap.get(subtitle.id) ?? subtitleZhMap.get(subtitle.id) ?? ''
