@@ -8,6 +8,8 @@ export interface VideoMeta {
   accent?: 'british' | 'american' | 'other';
   category?: VideoCategory;
   difficulty?: DifficultyLevel;
+  // 字幕时间微调（秒，叠加在全局基线 DEFAULT_SUBTITLE_OFFSET_S 上）：正=延后，负=提前
+  subtitleOffset?: number;
 }
 
 export type VideoCategory =

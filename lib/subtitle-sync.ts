@@ -1,11 +1,17 @@
 import { Subtitle, WordTiming } from '@/lib/vtt-parser';
 
 // Whisper timestamps tend to run slightly ahead of the audio.
-// Delay subtitle display by this offset so text doesn't appear before speech.
-const SUBTITLE_DELAY_S = 0.25;
+// Delay subtitle display by this base offset so text doesn't appear before speech.
+// 每个视频可在 meta.json 里用 subtitleOffset 微调（叠在此基线之上）。
+export const DEFAULT_SUBTITLE_OFFSET_S = 0.25;
 
-export function binarySearchSubtitleIndex(subtitles: Subtitle[], currentTime: number): number {
-  const t = Math.max(0, currentTime - SUBTITLE_DELAY_S);
+export function binarySearchSubtitleIndex(
+  subtitles: Subtitle[],
+  currentTime: number,
+  offsetS: number = DEFAULT_SUBTITLE_OFFSET_S
+): number {
+  if (currentTime < 0) return -1;
+  const t = Math.max(0, currentTime - offsetS);
   let left = 0;
   let right = subtitles.length - 1;
 
@@ -30,8 +36,12 @@ export function binarySearchSubtitleIndex(subtitles: Subtitle[], currentTime: nu
   return -1;
 }
 
-export function getSubtitleAtTime(subtitles: Subtitle[], currentTime: number): Subtitle | null {
-  const index = binarySearchSubtitleIndex(subtitles, currentTime);
+export function getSubtitleAtTime(
+  subtitles: Subtitle[],
+  currentTime: number,
+  offsetS: number = DEFAULT_SUBTITLE_OFFSET_S
+): Subtitle | null {
+  const index = binarySearchSubtitleIndex(subtitles, currentTime, offsetS);
   return index >= 0 ? subtitles[index] : null;
 }
 

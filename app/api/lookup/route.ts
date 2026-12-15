@@ -1,8 +1,14 @@
 import { AI_MODELS } from '@/lib/ai-models';
 import { NextRequest, NextResponse } from 'next/server';
 import authSessions from '@/lib/auth-sessions';
+import { getLocalDictEntry } from '@/lib/local-dict';
 
 const MINIMAX_API_URL = AI_MODELS.minimax_chat.endpoint;
+
+// 服务端查词缓存：同一词跨用户/跨会话复用，避免重复打 MiniMax。
+const dictCache = new Map<string, { definition: string; cachedAt: number }>();
+const DICT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const DICT_CACHE_MAX = 5000;
 
 function verifyAuth(req: NextRequest): boolean {
   const authHeader = req.headers.get('authorization');
@@ -35,6 +41,23 @@ export async function POST(req: NextRequest) {
     }
     if (typeof promptType !== 'string' || promptType.length > 64) {
       return NextResponse.json({ error: 'promptType 参数错误' }, { status: 400 });
+    }
+
+    const isDictionary = promptType === 'dictionary';
+    const cacheKey = word.toLowerCase().trim();
+    if (isDictionary) {
+      const localEntry = getLocalDictEntry(cacheKey);
+      if (localEntry) {
+        const definition = `音标: ${localEntry.phonetic}\n释义: ${localEntry.definition}\n例句: ${localEntry.example}`;
+        return NextResponse.json({ word: localEntry.word, definition, promptType });
+      }
+      const cached = dictCache.get(cacheKey);
+      if (cached) {
+        if (Date.now() - cached.cachedAt <= DICT_CACHE_TTL_MS) {
+          return NextResponse.json({ word, definition: cached.definition, promptType });
+        }
+        dictCache.delete(cacheKey);
+      }
     }
 
     const apiKey = process.env.MINIMAX_API_KEY;
@@ -175,6 +198,14 @@ export async function POST(req: NextRequest) {
 
     const data = await response.json();
     const content = data.choices?.[0]?.message?.content || '暂无结果';
+
+    if (isDictionary) {
+      if (dictCache.size >= DICT_CACHE_MAX) {
+        const firstKey = dictCache.keys().next().value;
+        if (firstKey) dictCache.delete(firstKey);
+      }
+      dictCache.set(cacheKey, { definition: content, cachedAt: Date.now() });
+    }
 
     return NextResponse.json({ word, definition: content, promptType });
   } catch (e: unknown) {

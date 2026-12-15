@@ -51,6 +51,7 @@ export default async function VideoPage({
       subtitles={videoData.subtitles}
       zhSubtitles={videoData.zhSubtitles}
       zhNeedsRetranslate={videoData.zhNeedsRetranslate}
+      subtitleOffset={videoData.subtitleOffset}
     />
   );
 }

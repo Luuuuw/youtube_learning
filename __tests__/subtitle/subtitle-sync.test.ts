@@ -20,7 +20,7 @@ describe('binarySearchSubtitleIndex', () => {
 
   it('时间在两个字幕之间返回 -1', () => {
     const subs = makeSubtitles(10);
-    const idx = binarySearchSubtitleIndex(subs, 2.95);
+    const idx = binarySearchSubtitleIndex(subs, 2.95, 0);
     expect(idx).toBe(-1);
   });
 
@@ -31,7 +31,7 @@ describe('binarySearchSubtitleIndex', () => {
 
   it('最后一个字幕', () => {
     const subs = makeSubtitles(10);
-    expect(binarySearchSubtitleIndex(subs, 27)).toBe(9);
+    expect(binarySearchSubtitleIndex(subs, 27, 0)).toBe(9);
   });
 
   it('时间超出范围返回 -1', () => {
@@ -48,6 +48,16 @@ describe('binarySearchSubtitleIndex', () => {
     const subs = makeSubtitles(1);
     expect(binarySearchSubtitleIndex(subs, 1)).toBe(0);
     expect(binarySearchSubtitleIndex(subs, 5)).toBe(-1);
+  });
+
+  it('自定义偏移会平移命中的字幕', () => {
+    const subs = makeSubtitles(10);
+    // currentTime=3.1 本应命中 sub1（3~5.9）
+    expect(binarySearchSubtitleIndex(subs, 3.1, 0)).toBe(1);
+    // 偏移 0.5s 后查的是 2.6s，落在 sub0（0~2.9）
+    expect(binarySearchSubtitleIndex(subs, 3.1, 0.5)).toBe(0);
+    // 负偏移（提前字幕）查的是 3.6s，仍在 sub1
+    expect(binarySearchSubtitleIndex(subs, 3.1, -0.5)).toBe(1);
   });
 
   it('大量字幕时性能正常', () => {
@@ -72,6 +82,12 @@ describe('getSubtitleAtTime', () => {
   it('时间不在任何字幕范围内返回 null', () => {
     const subs = makeSubtitles(5);
     expect(getSubtitleAtTime(subs, 100)).toBeNull();
+  });
+
+  it('支持自定义偏移', () => {
+    const subs = makeSubtitles(10);
+    expect(getSubtitleAtTime(subs, 3.1, 0)!.text).toBe('Subtitle 2');
+    expect(getSubtitleAtTime(subs, 3.1, 0.5)!.text).toBe('Subtitle 1');
   });
 });
 

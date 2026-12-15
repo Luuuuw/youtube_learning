@@ -16,6 +16,7 @@ export interface VideoData {
   subtitles: Subtitle[];
   zhSubtitles: Subtitle[];
   zhNeedsRetranslate?: boolean;
+  subtitleOffset: number;
 }
 
 const CONTENT_DIR = path.join(process.cwd(), 'public', 'content');
@@ -27,6 +28,10 @@ const CACHE_TTL_MS = 30 * 1000; // 30 秒
 const globalForVideos = globalThis as unknown as { __videoCache?: Map<string, { data: VideoData; cachedAt: number }> };
 const _videoCache = globalForVideos.__videoCache ?? videoCache;
 if (!globalForVideos.__videoCache) globalForVideos.__videoCache = _videoCache;
+
+const globalForVideoList = globalThis as unknown as { __videoListCache?: { data: VideoMeta[] | null; cachedAt: number } };
+const _videoListCache = globalForVideoList.__videoListCache ?? { data: null as VideoMeta[] | null, cachedAt: 0 };
+if (!globalForVideoList.__videoListCache) globalForVideoList.__videoListCache = _videoListCache;
 
 function getCachedVideo(id: string): VideoData | null {
   const entry = _videoCache.get(id);
@@ -45,9 +50,14 @@ function setCachedVideo(id: string, data: VideoData): void {
 export function invalidateVideoCache(id?: string): void {
   if (id) _videoCache.delete(id);
   else _videoCache.clear();
+  _videoListCache.data = null;
+  _videoListCache.cachedAt = 0;
 }
 
 export function getVideoList(): VideoMeta[] {
+  if (_videoListCache.data && Date.now() - _videoListCache.cachedAt <= CACHE_TTL_MS) {
+    return _videoListCache.data;
+  }
   if (!fs.existsSync(CONTENT_DIR)) return [];
 
   let dirs: string[] = [];
@@ -81,6 +91,7 @@ export function getVideoList(): VideoMeta[] {
           accent: meta.accent,
           category: meta.category,
           difficulty: meta.difficulty,
+          subtitleOffset: typeof meta.subtitleOffset === 'number' ? meta.subtitleOffset : undefined,
         });
       } else {
         videos.push({ id: dir, title: dir });
@@ -90,6 +101,8 @@ export function getVideoList(): VideoMeta[] {
     }
   }
 
+  _videoListCache.data = videos;
+  _videoListCache.cachedAt = Date.now();
   return videos;
 }
 
@@ -110,6 +123,7 @@ export function getVideoById(id: string): VideoData | null {
     let description: string | undefined;
     let duration: number | undefined;
     let thumbnail: string | undefined;
+    let subtitleOffset = 0;
 
     if (fs.existsSync(metaPath)) {
       try {
@@ -119,6 +133,7 @@ export function getVideoById(id: string): VideoData | null {
         description = meta.description;
         duration = typeof meta.duration === 'number' ? meta.duration : undefined;
         thumbnail = resolveThumbnailUrl(id, meta.thumbnail);
+        if (typeof meta.subtitleOffset === 'number') subtitleOffset = meta.subtitleOffset;
       } catch {}
     }
 
@@ -236,6 +251,7 @@ export function getVideoById(id: string): VideoData | null {
       subtitles,
       zhSubtitles,
       zhNeedsRetranslate,
+      subtitleOffset,
     };
     setCachedVideo(id, result);
     return result;

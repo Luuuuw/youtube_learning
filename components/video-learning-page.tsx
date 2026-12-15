@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
-import { ChevronLeft, Settings, HelpCircle, Ear, EarOff, X, Keyboard, Zap, BookOpen, MessageSquare, Lightbulb, User, Brain, Mic } from 'lucide-react';
+import { ChevronLeft, Settings, HelpCircle, Ear, EarOff, X, Keyboard, Zap, BookOpen, MessageSquare, Lightbulb, User, Brain, Mic, Clock } from 'lucide-react';
 import VideoPlayer from './video-player';
 import SubtitlePanel from './subtitle-panel';
 import ThemeToggle from './theme-toggle';
@@ -10,7 +10,7 @@ import VideoQuiz from './video-quiz';
 import ShadowSpeak from './shadow-speak';
 import { Subtitle } from '@/lib/vtt-parser';
 import { useAuth } from '@/lib/auth-context';
-import { binarySearchSubtitleIndex, getSubtitleAtTime, buildSubtitleTranslationMap } from '@/lib/subtitle-sync';
+import { binarySearchSubtitleIndex, getSubtitleAtTime, buildSubtitleTranslationMap, DEFAULT_SUBTITLE_OFFSET_S } from '@/lib/subtitle-sync';
 import { useSentenceLoop } from '@/hooks/use-sentence-loop';
 import { useSegmentLoop } from '@/hooks/use-segment-loop';
 import CurrentSubtitleCard from '@/components/current-subtitle-card';
@@ -23,6 +23,7 @@ interface VideoLearningPageProps {
   subtitles: Subtitle[];
   zhSubtitles: Subtitle[];
   zhNeedsRetranslate?: boolean;
+  subtitleOffset?: number;
 }
 
 export default function VideoLearningPage({
@@ -33,10 +34,14 @@ export default function VideoLearningPage({
   subtitles,
   zhSubtitles: initialZhSubtitles,
   zhNeedsRetranslate,
+  subtitleOffset = 0,
 }: VideoLearningPageProps) {
   const [currentTime, setCurrentTime] = useState(0);
   const [blindMode, setBlindMode] = useState(false);
   const [zhSubtitles, setZhSubtitles] = useState(initialZhSubtitles);
+  // 每视频字幕微调（delta）：管理员可在页内校准，即时生效并持久化到 meta.json
+  const [subtitleOffsetDelta, setSubtitleOffsetDelta] = useState(subtitleOffset);
+  const effectiveSubtitleOffset = DEFAULT_SUBTITLE_OFFSET_S + subtitleOffsetDelta;
 
   // Build zh translation map (same logic as SubtitlePanel)
   const subtitleZhMap = useMemo(() => buildSubtitleTranslationMap(subtitles, zhSubtitles), [subtitles, zhSubtitles]);
@@ -46,6 +51,9 @@ export default function VideoLearningPage({
     return subtitleZhMap.get(sub.id) ?? null;
   }, [subtitleZhMap]);
   const [showSettings, setShowSettings] = useState(false);
+  const [showOffsetPanel, setShowOffsetPanel] = useState(false);
+  const [offsetSaving, setOffsetSaving] = useState(false);
+  const [offsetStatus, setOffsetStatus] = useState<string | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   const [autoScroll, setAutoScroll] = useState(true);
   const [highlightWords, setHighlightWords] = useState(true);
@@ -56,6 +64,7 @@ export default function VideoLearningPage({
   const { loopingSubId, setLoopingSubId } = useSentenceLoop(videoRef, subtitles);
   const { segmentLoopRange, setSegmentLoopRange } = useSegmentLoop(videoRef);
   const settingsRef = useRef<HTMLDivElement>(null);
+  const offsetRef = useRef<HTMLDivElement>(null);
   const lastSubtitleSyncAtRef = useRef(0);
   const activeSubtitleIndexRef = useRef(-1);
   const wasPlayingBeforeHelpRef = useRef(false);
@@ -167,6 +176,18 @@ export default function VideoLearningPage({
   }, [showSettings]);
 
   useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (offsetRef.current && !offsetRef.current.contains(e.target as Node)) {
+        setShowOffsetPanel(false);
+      }
+    };
+    if (showOffsetPanel) {
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => document.removeEventListener('mousedown', handleClickOutside);
+    }
+  }, [showOffsetPanel]);
+
+  useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (quizOpen || showHelp || shadowSpeakOpen) return;
@@ -211,7 +232,7 @@ export default function VideoLearningPage({
   }, [videoRef, quizOpen, showHelp, shadowSpeakOpen]);
 
   const handleTimeUpdate = useCallback((t: number) => {
-    const nextActiveIndex = binarySearchSubtitleIndex(subtitles, t);
+    const nextActiveIndex = binarySearchSubtitleIndex(subtitles, t, effectiveSubtitleOffset);
     const indexChanged = nextActiveIndex !== activeSubtitleIndexRef.current;
 
     if (indexChanged) {
@@ -226,25 +247,25 @@ export default function VideoLearningPage({
       lastSubtitleSyncAtRef.current = now;
       setCurrentTime(t);
     }
-  }, [subtitles]);
+  }, [subtitles, effectiveSubtitleOffset]);
 
   const handleSeek = useCallback((time: number) => {
     if (videoRef.current) {
       videoRef.current.currentTime = time;
     }
-    activeSubtitleIndexRef.current = binarySearchSubtitleIndex(subtitles, time);
+    activeSubtitleIndexRef.current = binarySearchSubtitleIndex(subtitles, time, effectiveSubtitleOffset);
     lastSubtitleSyncAtRef.current = Date.now();
     setCurrentTime(time);
-  }, [subtitles]);
+  }, [subtitles, effectiveSubtitleOffset]);
 
   // Track current subtitle for below-video action buttons
   const currentSubRef = useRef<typeof subtitles[number] | null>(null);
   const slowReplayTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    const idx = binarySearchSubtitleIndex(subtitles, currentTime);
+    const idx = binarySearchSubtitleIndex(subtitles, currentTime, effectiveSubtitleOffset);
     currentSubRef.current = (idx >= 0 && idx < subtitles.length) ? subtitles[idx] : null;
-  }, [subtitles, currentTime]);
+  }, [subtitles, currentTime, effectiveSubtitleOffset]);
 
   useEffect(() => {
     return () => {
@@ -308,6 +329,34 @@ export default function VideoLearningPage({
     setSegmentLoopRange(range);
   }, [setLoopingSubId, setSegmentLoopRange]);
 
+  const nudgeSubtitleOffset = useCallback((delta: number) => {
+    setSubtitleOffsetDelta(prev => {
+      const next = Math.round((prev + delta) * 100) / 100;
+      return Math.max(-5, Math.min(5, next));
+    });
+    setOffsetStatus(null);
+  }, []);
+
+  const saveSubtitleOffset = useCallback(async () => {
+    setOffsetSaving(true);
+    setOffsetStatus(null);
+    try {
+      const token = localStorage.getItem('ve-session-token') || '';
+      const res = await fetch('/api/subtitle-offset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ videoId: id, offsetS: subtitleOffsetDelta }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `保存失败: ${res.status}`);
+      setOffsetStatus('已保存');
+    } catch (e) {
+      setOffsetStatus(e instanceof Error ? e.message : '保存失败');
+    } finally {
+      setOffsetSaving(false);
+    }
+  }, [id, subtitleOffsetDelta]);
+
   return (
     <div className="h-[100dvh] flex flex-col bg-background text-foreground overflow-hidden">
       <header className="py-2 px-3 sm:px-4 border-b border-border bg-background/95 backdrop-blur-sm z-40 shrink-0">
@@ -370,6 +419,58 @@ export default function VideoLearningPage({
               <Link href="/profile" className="flex items-center justify-center w-7 h-7 rounded-md bg-primary/10 text-primary hover:bg-primary/20 transition-colors" title="个人主页">
                 <User className="h-3.5 w-3.5" />
               </Link>
+            )}
+            {isAdmin && (
+              <div ref={offsetRef} className="relative">
+                <button
+                  onClick={() => { setShowOffsetPanel(!showOffsetPanel); setShowSettings(false); setShowHelp(false); }}
+                  className={`flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-colors ${
+                    showOffsetPanel
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                  }`}
+                  title="字幕校准"
+                >
+                  <Clock className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">校准</span>
+                </button>
+                {showOffsetPanel && (
+                  <div className="absolute right-0 top-full mt-2 w-64 bg-popover border border-border rounded-lg shadow-xl z-50 p-3 space-y-2">
+                    <div className="text-xs font-medium text-muted-foreground">字幕校准</div>
+                    <div className="text-xs text-muted-foreground space-y-0.5">
+                      <div>校准偏移：<span className="text-foreground font-mono">{subtitleOffsetDelta >= 0 ? '+' : ''}{subtitleOffsetDelta.toFixed(2)}s</span></div>
+                      <div>总偏移（含基线 {DEFAULT_SUBTITLE_OFFSET_S}s）：<span className="text-foreground font-mono">{effectiveSubtitleOffset >= 0 ? '+' : ''}{effectiveSubtitleOffset.toFixed(2)}s</span></div>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {[-0.1, -0.05, 0.05, 0.1].map(d => (
+                        <button
+                          key={d}
+                          onClick={() => nudgeSubtitleOffset(d)}
+                          className="flex-1 px-1 py-1 text-[11px] rounded bg-muted hover:bg-muted/70 transition-colors font-mono"
+                        >
+                          {d > 0 ? `+${d}` : d}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        onClick={() => { setSubtitleOffsetDelta(0); setOffsetStatus(null); }}
+                        className="text-xs text-muted-foreground hover:text-foreground transition-colors"
+                      >
+                        重置
+                      </button>
+                      <button
+                        onClick={saveSubtitleOffset}
+                        disabled={offsetSaving}
+                        className="px-2 py-1 text-xs rounded bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition-colors"
+                      >
+                        {offsetSaving ? '保存中…' : '保存'}
+                      </button>
+                    </div>
+                    {offsetStatus && <div className="text-xs text-muted-foreground">{offsetStatus}</div>}
+                  </div>
+                )}
+              </div>
             )}
             <ThemeToggle />
             <div ref={settingsRef} className="relative hidden sm:block">
@@ -520,12 +621,13 @@ export default function VideoLearningPage({
             onSeek={handleSeek}
             videoRef={videoRef}
             blindMode={blindMode}
+            subtitleOffset={effectiveSubtitleOffset}
           />
           <div className="mt-1 sm:mt-3 px-1 hidden sm:block">
             <CurrentSubtitleCard
-              subtitle={getSubtitleAtTime(subtitles, currentTime)}
+              subtitle={getSubtitleAtTime(subtitles, currentTime, effectiveSubtitleOffset)}
               zhText={(() => {
-                const sub = getSubtitleAtTime(subtitles, currentTime);
+                const sub = getSubtitleAtTime(subtitles, currentTime, effectiveSubtitleOffset);
                 return sub ? getZhText(sub) : null;
               })()}
               currentTime={currentTime}
@@ -557,6 +659,7 @@ export default function VideoLearningPage({
               highlightWords={highlightWords}
               isAdmin={isAdmin}
               videoRef={videoRef}
+              subtitleOffset={effectiveSubtitleOffset}
             />
           </div>
         )}

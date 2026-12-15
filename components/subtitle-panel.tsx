@@ -16,7 +16,7 @@ import {
   classifyWord,
   getVideoVocab,
 } from '@/lib/word-classify';
-import { binarySearchSubtitleIndex, buildSubtitleTranslationMap } from '@/lib/subtitle-sync';
+import { buildSubtitleTranslationMap } from '@/lib/subtitle-sync';
 
 import { useSubtitleSync } from '@/hooks/use-subtitle-sync';
 import { useSubtitleTranslation } from '@/hooks/use-subtitle-translation';
@@ -40,6 +40,7 @@ interface SubtitlePanelProps {
   highlightWords?: boolean;
   isAdmin?: boolean;
   videoRef?: React.RefObject<HTMLVideoElement>;
+  subtitleOffset?: number;
 }
 
 type TabType = 'subtitles' | 'keyvocab';
@@ -177,6 +178,7 @@ export default function SubtitlePanel({
   highlightWords: highlightWordsProp = true,
   isAdmin = false,
   videoRef,
+  subtitleOffset,
 }: SubtitlePanelProps) {
   const [showZh, setShowZh] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -188,14 +190,10 @@ export default function SubtitlePanel({
 
   useEffect(() => setHighlightEnabled(highlightWordsProp), [highlightWordsProp]);
 
-  useEffect(() => {
-    const nextIndex = binarySearchSubtitleIndex(subtitles, currentTime);
-  }, [currentTime, subtitles]);
-
   const {
     activeIndex,
     handleSeekDetection,
-  } = useSubtitleSync(subtitles, currentTime);
+  } = useSubtitleSync(subtitles, currentTime, subtitleOffset);
 
   const {
     zhSubtitles: translationZhSubtitles,

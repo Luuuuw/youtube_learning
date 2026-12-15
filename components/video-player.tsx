@@ -22,6 +22,7 @@ interface VideoPlayerProps {
   onSeek?: (time: number) => void;
   videoRef?: React.RefObject<HTMLVideoElement>;
   blindMode?: boolean;
+  subtitleOffset?: number;
 }
 
 export default function VideoPlayer({
@@ -31,6 +32,7 @@ export default function VideoPlayer({
   onSeek,
   videoRef: externalVideoRef,
   blindMode = false,
+  subtitleOffset,
 }: VideoPlayerProps) {
   const internalRef = useRef<HTMLVideoElement>(null);
   const videoRef = externalVideoRef || internalRef;
@@ -239,7 +241,7 @@ export default function VideoPlayer({
     return () => clearInterval(interval);
   }, [videoRef, blindMode]);
 
-  const currentSubtitle = getSubtitleAtTime(subtitles, currentTime);
+  const currentSubtitle = getSubtitleAtTime(subtitles, currentTime, subtitleOffset);
 
   const durForCalc = durationRef.current || duration;
   const progressPct = durForCalc > 0 ? (currentTime / durForCalc) * 100 : 0;

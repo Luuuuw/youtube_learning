@@ -182,17 +182,23 @@ function alignTextToWords(
   words: WhisperWord[]
 ): { tokens: AlignedToken[]; coverage: number } {
   const normWords = words.map(w => normalizeWord(w.word));
-  const result: AlignedToken[] = [];
+
+  interface Slot {
+    text: string;
+    isWord: boolean;
+    start: number;
+    end: number;
+  }
+  const slots: Slot[] = [];
   let cursor = 0;
   let matched = 0;
   let denom = 0;
 
+  // 阶段一：逐 token 尝试对齐（只对有字母的 token 做匹配）
   for (const token of tokens) {
     const nt = normalizeWord(token);
     if (!nt) {
-      // 纯标点/引号等无字母 token，附到上一个词的时间
-      const prev = result[result.length - 1];
-      result.push({ text: token, start: prev ? prev.end : 0, end: prev ? prev.end : 0 });
+      slots.push({ text: token, isWord: false, start: NaN, end: NaN });
       continue;
     }
 
@@ -207,14 +213,55 @@ function alignTextToWords(
 
     if (found >= 0) {
       const w = words[found];
-      result.push({ text: token, start: w.start, end: w.end });
+      slots.push({ text: token, isWord: true, start: w.start, end: w.end });
       cursor = found + 1;
       matched++;
     } else {
-      // 未匹配：插值时间，避免丢失显示文本
+      slots.push({ text: token, isWord: true, start: NaN, end: NaN });
+    }
+  }
+
+  // 阶段二：把未命中的词在「上一个已命中词 end」与「下一个已命中词 start」之间均分，
+  // 没有下一锚点时退化为每词 0.3s。避免固定 +0.3s 假时间污染同句后续词。
+  const wordPositions: number[] = [];
+  for (let k = 0; k < slots.length; k++) {
+    if (slots[k].isWord) wordPositions.push(k);
+  }
+  let wi = 0;
+  while (wi < wordPositions.length) {
+    const pos = wordPositions[wi];
+    if (!Number.isNaN(slots[pos].start)) {
+      wi++;
+      continue;
+    }
+    let wj = wi;
+    while (wj < wordPositions.length && Number.isNaN(slots[wordPositions[wj]].start)) wj++;
+
+    const runLen = wj - wi;
+    const prevEnd = wi > 0 ? slots[wordPositions[wi - 1]].end : 0;
+    const nextStart = wj < wordPositions.length ? slots[wordPositions[wj]].start : null;
+    const totalEnd =
+      nextStart !== null && nextStart > prevEnd
+        ? nextStart
+        : prevEnd + 0.3 * runLen;
+    const step = (totalEnd - prevEnd) / runLen;
+
+    for (let n = 0; n < runLen; n++) {
+      const p = wordPositions[wi + n];
+      slots[p].start = prevEnd + step * n;
+      slots[p].end = prevEnd + step * (n + 1);
+    }
+    wi = wj;
+  }
+
+  // 阶段三：输出；纯标点/无字母 token 跟随上一个词的结束时间（保持原行为）
+  const result: AlignedToken[] = [];
+  for (const s of slots) {
+    if (!s.isWord) {
       const prev = result[result.length - 1];
-      const start = prev ? prev.end : 0;
-      result.push({ text: token, start, end: start + 0.3 });
+      result.push({ text: s.text, start: prev ? prev.end : 0, end: prev ? prev.end : 0 });
+    } else {
+      result.push({ text: s.text, start: s.start, end: s.end });
     }
   }
 
