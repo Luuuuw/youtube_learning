@@ -121,6 +121,8 @@ async function main() {
     const audioBuf = new Uint8Array(fs.readFileSync(audioPath));
     formData.append('file', new Blob([audioBuf], { type: 'audio/mp3' }), `${videoId}.mp3`);
     formData.append('model', MODEL);
+    // 强制英语：不传 language 时 Whisper 自动检测，长视频会中途漂移到别的语言产生胡话字幕
+    formData.append('language', 'en');
     formData.append('response_format', 'verbose_json');
     formData.append('timestamp_granularities[]', 'word');
     fetchOptions.body = formData;

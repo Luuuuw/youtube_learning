@@ -1,5 +1,5 @@
 // 从 data/whisper-raw/<id>.json 批量重新生成 video.en.vtt（DeepSeek 标点恢复 + 按句断句）
-// 用法: node scripts/regen-vtt.mjs
+// 用法: node scripts/regen-vtt.mjs [videoId...]
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -28,7 +28,10 @@ const { restorePunctuation } = await import('../lib/whisper-punctuate.js');
 const { buildVttFromWhisper, buildVttFromWords } = await import('../lib/whisper-vtt-builder.js');
 
 const CONCURRENCY = 4;
-const files = fs.readdirSync(RAW_DIR).filter(f => f.endsWith('.json'));
+const onlyIds = process.argv.slice(2).filter(a => !a.startsWith('--'));
+const files = fs.readdirSync(RAW_DIR)
+  .filter(f => f.endsWith('.json'))
+  .filter(f => onlyIds.length === 0 || onlyIds.includes(f.replace(/\.json$/, '')));
 
 let ok = 0, skip = 0, fail = 0, done = 0;
 const failed = [];
