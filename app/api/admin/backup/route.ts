@@ -13,6 +13,7 @@ const BACKUP_FILES = [
   'activity.json',
   'vocab.json',
   'flashcard-state.json',
+  'flashcard-favorites.json',
   'flashcard-logs.json',
   'review-log.json',
   'flashcard-daily.json',

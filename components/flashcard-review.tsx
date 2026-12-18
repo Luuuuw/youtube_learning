@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
-  Keyboard, Loader2, X, Volume2, ArrowLeft, Trash2,
+  Keyboard, Loader2, X, ArrowLeft, Trash2, Bookmark,
 } from 'lucide-react';
 import FlashcardAudio, { FlashcardAudioHandle } from './flashcard-audio';
 import { useAuth } from '@/lib/auth-context';
@@ -14,6 +14,7 @@ type Rating = 1 | 2 | 3 | 4;
 
 interface CardWithState {
   id: string;
+  favorite?: boolean;
   videoId: string;
   dimension: Dimension;
   type: CardType;
@@ -39,48 +40,17 @@ interface CardWithState {
 interface Props {
   cards: CardWithState[];
   onComplete?: () => void;
+  onReturn?: () => void;
+  returnLabel?: string;
+  practiceOnly?: boolean;
 }
 
-const DIMENSION_META: Record<Dimension, { label: string; chip: string }> = {
-  vocab: {
-    label: '🔤 词汇',
-    chip: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/30',
-  },
-  listening: {
-    label: '🎧 听力',
-    chip: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30',
-  },
-  sentence: {
-    label: '🧱 句型',
-    chip: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/30',
-  },
-};
-
-const RATING_META: { rating: Rating; emoji: string; label: string; cls: string }[] = [
-  {
-    rating: 1,
-    emoji: '🔴',
-    label: '不会',
-    cls: 'bg-red-500/10 text-red-700 dark:text-red-400 hover:bg-red-500/20 border-red-500/30',
-  },
-  {
-    rating: 2,
-    emoji: '🟡',
-    label: '模糊',
-    cls: 'bg-amber-500/10 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 border-amber-500/30',
-  },
-  {
-    rating: 3,
-    emoji: '🟢',
-    label: '会',
-    cls: 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 border-emerald-500/30',
-  },
-  {
-    rating: 4,
-    emoji: '🔵',
-    label: '太简单',
-    cls: 'bg-blue-500/10 text-blue-700 dark:text-blue-400 hover:bg-blue-500/20 border-blue-500/30',
-  },
+const DIMENSION_LABELS = { vocab: '词汇', listening: '听力', sentence: '句型' };
+const RATINGS: { rating: Rating; label: string }[] = [
+  { rating: 1, label: '忘了' },
+  { rating: 2, label: '有点模糊' },
+  { rating: 3, label: '记得' },
+  { rating: 4, label: '很容易' },
 ];
 
 // 简易 markdown bold parser: `**xxx**` -> <strong>xxx</strong>
@@ -101,7 +71,7 @@ function getAuthHeaders(): Record<string, string> {
   return token ? { Authorization: `Bearer ${token}` } : {};
 }
 
-export default function FlashcardReview({ cards, onComplete }: Props) {
+export default function FlashcardReview({ cards, onComplete, onReturn, returnLabel = '返回视频闪卡', practiceOnly = false }: Props) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
   const [shownAt, setShownAt] = useState<number>(() => Date.now());
@@ -112,14 +82,41 @@ export default function FlashcardReview({ cards, onComplete }: Props) {
 
   const audioRef = useRef<FlashcardAudioHandle>(null);
   const completedRef = useRef(false);
-  const { role } = useAuth();
+  const { role, userCode } = useAuth();
+  const [deletedIds, setDeletedIds] = useState<Set<string>>(() => new Set());
+  const pending = useRef(false);
+  const [favoriteOverrides, setFavoriteOverrides] = useState<Record<string, boolean>>({});
+  const [savingFavorite, setSavingFavorite] = useState(false);
 
-  const total = cards.length;
-  const card = currentIndex < total ? cards[currentIndex] : null;
-  const isDone = total > 0 && currentIndex >= total;
+  const visibleCards = cards.filter(item => !deletedIds.has(item.id));
+  const total = visibleCards.length;
+  const card = currentIndex < total ? visibleCards[currentIndex] : null;
+  const isDone = cards.length > 0 && currentIndex >= total;
 
-  const canDelete = card && (
-    (card.source === 'manual' || card.owner !== '__shared__') || role === 'admin'
+  const isFavorite = card ? (favoriteOverrides[card.id] ?? card.favorite ?? false) : false;
+  const toggleFavorite = async () => {
+    if (!card || pending.current) return;
+    pending.current = true;
+    setSavingFavorite(true);
+    setError(null);
+    try {
+      const response = await fetch('/api/flashcards', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        body: JSON.stringify({ cardId: card.id, favorite: !isFavorite }),
+      });
+      if (!response.ok) throw new Error('收藏状态保存失败，请重试');
+      setFavoriteOverrides(previous => ({ ...previous, [card.id]: !isFavorite }));
+    } catch {
+      setError('收藏状态保存失败，请重试');
+    } finally {
+      pending.current = false;
+      setSavingFavorite(false);
+    }
+  };
+
+  const canDelete = !practiceOnly && card && (
+    (userCode !== null && card.owner === userCode) || (role === 'admin' && card.owner === '__shared__')
   );
 
   const [deleting, setDeleting] = useState(false);
@@ -128,8 +125,10 @@ export default function FlashcardReview({ cards, onComplete }: Props) {
   useEffect(() => { setDeleteConfirm(false); }, [currentIndex]);
 
   const handleDelete = useCallback(async () => {
-    if (!card || !canDelete) return;
+    if (!card || !canDelete || pending.current) return;
     if (!deleteConfirm) { setDeleteConfirm(true); return; }
+    pending.current = true;
+    setError(null);
     setDeleting(true);
     setDeleteConfirm(false);
     try {
@@ -139,18 +138,16 @@ export default function FlashcardReview({ cards, onComplete }: Props) {
         headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) { const d = await res.json(); throw new Error(d.error); }
-      cards.splice(currentIndex, 1);
-      if (currentIndex >= cards.length) {
-        setCurrentIndex(cards.length);
-      } else {
-        setFlipped(false);
-        setShownAt(Date.now());
-      }
+      setDeletedIds(ids => new Set(ids).add(card.id));
+      setFlipped(false);
+      setShownAt(Date.now());
     } catch (e) {
       setError((e as Error).message);
+    } finally {
+      pending.current = false;
+      setDeleting(false);
     }
-    setDeleting(false);
-  }, [card, canDelete, deleteConfirm, currentIndex, cards]);
+  }, [card, canDelete, deleteConfirm]);
 
   // 触发 onComplete（只一次）
   useEffect(() => {
@@ -166,9 +163,17 @@ export default function FlashcardReview({ cards, onComplete }: Props) {
     setFlipped(true);
   }, [card]);
 
+  const advance = useCallback(() => {
+    setFinishedCount(count => count + 1);
+    setCurrentIndex(index => index + 1);
+    setFlipped(false);
+    setShownAt(Date.now());
+  }, []);
+
   // 提交评分
   const submitRating = useCallback(async (rating: Rating) => {
-    if (!card || submitting) return;
+    if (!card || !flipped || practiceOnly || pending.current) return;
+    pending.current = true;
     setSubmitting(true);
     setError(null);
     const durationMs = Date.now() - shownAt;
@@ -182,17 +187,14 @@ export default function FlashcardReview({ cards, onComplete }: Props) {
         const d = await r.json().catch(() => ({}));
         throw new Error(d.error || `HTTP ${r.status}`);
       }
-      // 推进
-      setFinishedCount(n => n + 1);
-      setCurrentIndex(i => i + 1);
-      setFlipped(false);
-      setShownAt(Date.now());
+      advance();
     } catch (e) {
       setError(e instanceof Error ? e.message : '提交失败');
     } finally {
+      pending.current = false;
       setSubmitting(false);
     }
-  }, [card, submitting, shownAt]);
+  }, [advance, card, flipped, practiceOnly, shownAt]);
 
   // 重放音频
   const replayAudio = useCallback(() => {
@@ -217,28 +219,28 @@ export default function FlashcardReview({ cards, onComplete }: Props) {
         setShowHelp(false);
         return;
       }
-      if (!card) return;
+      if (!card || showHelp || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
 
       if (e.key === ' ' || e.code === 'Space') {
-        if (!flipped) {
+        if (!flipped && !t?.closest('button, a')) {
           e.preventDefault();
           flip();
         }
         return;
       }
-      if (flipped && (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4')) {
+      if (flipped && !practiceOnly && (e.key === '1' || e.key === '2' || e.key === '3' || e.key === '4')) {
         e.preventDefault();
         submitRating(Number(e.key) as Rating);
         return;
       }
-      if ((e.key === 'a' || e.key === 'A') && (card.dimension === 'listening' || (card.dimension === 'vocab' && card.audioStart !== undefined))) {
+      if ((e.key === 'a' || e.key === 'A') && (card.dimension === 'listening' || flipped)) {
         e.preventDefault();
         replayAudio();
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [card, flipped, flip, submitRating, replayAudio, showHelp]);
+  }, [card, flipped, flip, submitRating, replayAudio, showHelp, practiceOnly]);
 
   // 切换卡片时重置 shownAt
   useEffect(() => {
@@ -246,19 +248,20 @@ export default function FlashcardReview({ cards, onComplete }: Props) {
   }, [currentIndex]);
 
   // 空 cards
-  if (total === 0) {
+  if (cards.length === 0) {
     return (
       <div className="max-w-2xl mx-auto bg-card border border-border rounded-xl p-12 text-center">
-        <div className="text-5xl mb-4">🎉</div>
-        <h2 className="text-xl font-semibold mb-2">今日无到期闪卡</h2>
-        <p className="text-sm text-muted-foreground mb-6">明天再来吧～继续看视频积累更多卡片</p>
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-500/10 text-blue-700 dark:text-blue-400 border border-blue-500/30 hover:bg-blue-500/20 rounded-md transition-colors"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          回首页
-        </Link>
+        <h2 className="text-xl font-semibold mb-2">{practiceOnly ? '还没有收藏的闪卡' : '没有待复习的卡片'}</h2>
+        {onReturn ? (
+          <button type="button" onClick={onReturn} className="mt-3 rounded-lg border border-border px-4 py-2 text-sm hover:bg-muted">
+            {returnLabel}
+          </button>
+        ) : (
+          <Link href="/" className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm hover:bg-muted">
+            <ArrowLeft className="h-4 w-4" />
+            回首页
+          </Link>
+        )}
       </div>
     );
   }
@@ -267,23 +270,28 @@ export default function FlashcardReview({ cards, onComplete }: Props) {
   if (isDone) {
     return (
       <div className="max-w-2xl mx-auto bg-card border border-border rounded-xl p-12 text-center">
-        <div className="text-5xl mb-4">🎉</div>
-        <h2 className="text-xl font-semibold mb-2">今日复习完成 {finishedCount} 张</h2>
-        <p className="text-sm text-muted-foreground mb-6">FSRS 调度器已更新明天的到期卡片</p>
-        <Link
-          href="/"
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-sm bg-blue-500/10 text-blue-700 dark:text-blue-400 border border-blue-500/30 hover:bg-blue-500/20 rounded-md transition-colors"
-        >
-          <ArrowLeft className="h-4 w-4" />
-          回首页
-        </Link>
+        <h2 className="text-xl font-semibold mb-2">{finishedCount > 0 ? `已复习 ${finishedCount} 张` : '没有待复习的卡片'}</h2>
+        {onReturn ? (
+          <button type="button" onClick={onReturn} className="mt-3 rounded-lg border border-border px-4 py-2 text-sm hover:bg-muted">
+            {returnLabel}
+          </button>
+        ) : (
+          <Link href="/" className="mt-3 inline-flex items-center gap-1.5 rounded-lg border border-border px-4 py-2 text-sm hover:bg-muted">
+            <ArrowLeft className="h-4 w-4" />
+            回首页
+          </Link>
+        )}
       </div>
     );
   }
 
   if (!card) return null;
 
-  const dimMeta = DIMENSION_META[card.dimension];
+  const front = card.dimension === 'listening' ? card.front.replace(/^\(听音频\)\s*/, '') : card.front;
+  const back = card.dimension === 'vocab' && card.source === 'ai'
+    ? card.back.replace(/\s+\([a-z.?]+(?: [a-z]+)*, [ABC][12]\)$/i, '')
+    : card.back;
+  const showAudio = typeof card.audioStart === 'number' && (card.dimension === 'listening' || flipped);
   const pct = total === 0 ? 0 : (currentIndex / total) * 100;
 
   return (
@@ -291,7 +299,7 @@ export default function FlashcardReview({ cards, onComplete }: Props) {
       {/* 顶部进度 */}
       <div className="mb-6">
         <div className="flex items-center justify-between mb-2 text-sm">
-          <span className="text-muted-foreground">{currentIndex} / {total}</span>
+          <span className="text-muted-foreground">第 {currentIndex + 1} 张 · 共 {total} 张</span>
           <button
             type="button"
             onClick={() => setShowHelp(s => !s)}
@@ -304,19 +312,27 @@ export default function FlashcardReview({ cards, onComplete }: Props) {
         </div>
         <div className="h-1.5 bg-muted rounded-full overflow-hidden">
           <div
-            className="h-full bg-blue-500 transition-all duration-300"
+            className="h-full bg-foreground/35 transition-[width] duration-300 motion-reduce:transition-none"
             style={{ width: `${pct}%` }}
           />
         </div>
       </div>
 
       {/* 卡片 */}
-      <div className="bg-card border border-border rounded-xl p-6">
-        {/* 维度 chip */}
-        <div className="flex items-center gap-2 mb-4">
-          <span className={`inline-flex items-center px-2 py-0.5 rounded-md border text-xs font-medium ${dimMeta.chip}`}>
-            {dimMeta.label}
-          </span>
+      <div className="bg-card border border-border rounded-2xl p-5 sm:p-8">
+        <div className="flex items-center justify-between gap-2 mb-5">
+          <span className="text-sm text-muted-foreground">{DIMENSION_LABELS[card.dimension]}</span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              aria-pressed={isFavorite}
+              disabled={savingFavorite || deleting || submitting}
+              onClick={toggleFavorite}
+              className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm text-muted-foreground hover:bg-muted hover:text-foreground aria-pressed:text-foreground disabled:opacity-50"
+            >
+              <Bookmark className={`h-4 w-4 ${isFavorite ? 'fill-current' : ''}`} aria-hidden="true" />
+              {isFavorite ? '已收藏' : '收藏'}
+            </button>
           {canDelete && (
             <button
               type="button"
@@ -333,129 +349,68 @@ export default function FlashcardReview({ cards, onComplete }: Props) {
               {deleting ? '...' : deleteConfirm ? '确认?' : ''}
             </button>
           )}
-          {card.state && (
-            <span className="text-xs text-muted-foreground">
-              已复习 {card.state.reps} 次
-            </span>
-          )}
-          {card.tags && card.tags.length > 0 && (
-            <span className="text-xs text-muted-foreground truncate">
-              · {card.tags.slice(0, 3).join(' · ')}
-            </span>
-          )}
-        </div>
-
-        {/* 正面：题干 */}
-        <div className="transition-opacity duration-200">
-          <div className="text-xl md:text-2xl font-medium leading-relaxed mb-4 min-h-[3rem]">
-            {card.front.includes('\n') ? (
-              <>
-                <span className="block text-sm text-muted-foreground mb-1.5">
-                  {card.front.split('\n')[0]}
-                </span>
-                <span>{card.front.split('\n').slice(1).join('\n')}</span>
-              </>
-            ) : (
-              card.front
-            )}
           </div>
-
-          {card.dimension === 'listening'
-            && card.audioStart !== undefined
-            && card.audioEnd !== undefined && (
-            <div className="mb-4">
-              <FlashcardAudio
-                ref={audioRef}
-                videoId={card.videoId}
-                startTime={card.audioStart}
-                endTime={card.audioEnd}
-                autoPlay={true}
-              />
-            </div>
-          )}
-
-          {card.dimension === 'vocab'
-            && card.audioStart !== undefined
-            && flipped && (
-            <div className="mb-4">
-              <FlashcardAudio
-                ref={audioRef}
-                videoId={card.videoId}
-                startTime={card.audioStart}
-                endTime={card.audioEnd ?? card.audioStart + 4}
-                autoPlay={true}
-              />
-            </div>
-          )}
-
-          {card.context && card.dimension === 'vocab' && (
-            <div className="text-xs text-muted-foreground leading-relaxed mb-2">
-              {renderBold(card.context)}
-            </div>
-          )}
-
-          {flipped && card.hint && !card.back.includes(card.hint) && (
-            <div className="text-xs text-muted-foreground mb-2">
-              <span className="opacity-70">提示：</span>{card.hint}
-            </div>
-          )}
         </div>
+
+        <div className="text-xl md:text-2xl font-medium leading-relaxed whitespace-pre-line break-words">{front}</div>
+        {showAudio && card.audioStart !== undefined && (
+          <div className="mt-4">
+            <FlashcardAudio
+              key={card.id}
+              ref={audioRef}
+              videoId={card.videoId}
+              startTime={card.audioStart}
+              endTime={card.audioEnd}
+              autoPlay={card.dimension === 'listening'}
+            />
+          </div>
+        )}
 
         {/* 背面：答案 */}
         {flipped && (
           <div className="mt-4 pt-4 border-t border-border transition-opacity duration-200">
             <div className="text-lg md:text-xl font-semibold text-foreground leading-relaxed whitespace-pre-wrap">
-              {card.back}
+              {back}
             </div>
+            {card.dimension === 'vocab' && card.context && (
+              <p lang="en" className="mt-3 text-sm leading-relaxed text-muted-foreground">{renderBold(card.context)}</p>
+            )}
+            {card.dimension === 'sentence' && card.hint && !back.includes(card.hint) && (
+              <p className="mt-2 text-sm text-muted-foreground">{card.hint}</p>
+            )}
           </div>
         )}
 
         {/* 操作区 */}
         <div className="mt-6">
           {!flipped ? (
-            <div className="flex items-center justify-center gap-3">
-              {(card.dimension === 'listening' || (card.dimension === 'vocab' && card.audioStart !== undefined)) && (
-                <button
-                  type="button"
-                  onClick={replayAudio}
-                  title="重放音频 (A)"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 text-sm bg-blue-500/10 text-blue-700 dark:text-blue-400 border border-blue-500/30 hover:bg-blue-500/20 rounded-md transition-colors"
-                >
-                  <Volume2 className="h-4 w-4" />
-                  重放 (A)
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => submitRating(4)}
-                disabled={submitting}
-                className="px-3 py-2 text-xs text-muted-foreground hover:text-foreground hover:bg-muted rounded-md transition-colors"
-                title="已学会，不再出现"
-              >
-                已学会
-              </button>
+            <div className="flex justify-center">
               <button
                 type="button"
                 onClick={flip}
                 className="px-6 py-2.5 text-sm font-medium bg-primary text-primary-foreground rounded-md hover:opacity-90 transition-opacity"
               >
-                显示答案 (Space)
+                显示答案
+              </button>
+            </div>
+          ) : practiceOnly ? (
+            <div className="flex justify-center">
+              <button type="button" onClick={advance} disabled={savingFavorite} className="rounded-md bg-primary px-6 py-2.5 text-sm font-medium text-primary-foreground disabled:opacity-50">
+                {currentIndex === total - 1 ? '完成复盘' : '下一张'}
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-4 gap-2">
-              {RATING_META.map(r => (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {RATINGS.map(r => (
                 <button
                   key={r.rating}
                   type="button"
-                  disabled={submitting}
+                  disabled={submitting || deleting || savingFavorite}
                   onClick={() => submitRating(r.rating)}
-                  className={`flex flex-col items-center justify-center gap-1 py-3 rounded-md border text-sm font-medium transition-colors ${r.cls} ${submitting ? 'opacity-50 cursor-not-allowed' : ''}`}
+                  className="flex items-center justify-center gap-2 rounded-lg border border-border px-2 py-2.5 text-sm hover:bg-muted disabled:opacity-50"
                 >
-                  <span className="text-lg">
-                    {r.rating} {r.emoji}
-                  </span>
-                  <span className="text-xs opacity-90">{r.label}</span>
+                  <kbd className="hidden text-xs text-muted-foreground sm:inline">{r.rating}</kbd>
+                  <span>{r.label}</span>
                 </button>
               ))}
             </div>
@@ -472,7 +427,7 @@ export default function FlashcardReview({ cards, onComplete }: Props) {
             <div className="mt-3 bg-red-500/10 border border-red-500/30 text-red-700 dark:text-red-400 text-xs rounded-md px-3 py-2 flex items-start gap-2">
               <X className="h-3.5 w-3.5 mt-0.5 shrink-0" />
               <div className="flex-1">
-                <div>提交失败：{error}</div>
+                <div>{error}</div>
                 <button
                   type="button"
                   onClick={() => setError(null)}
@@ -515,7 +470,7 @@ export default function FlashcardReview({ cards, onComplete }: Props) {
                 <dt className="text-muted-foreground">翻面</dt>
                 <dd><kbd className="px-2 py-0.5 text-xs bg-muted border border-border rounded">Space</kbd></dd>
               </div>
-              <div className="flex items-center justify-between">
+              {!practiceOnly && <div className="flex items-center justify-between">
                 <dt className="text-muted-foreground">评分 (翻面后)</dt>
                 <dd className="flex gap-1">
                   <kbd className="px-2 py-0.5 text-xs bg-muted border border-border rounded">1</kbd>
@@ -523,9 +478,9 @@ export default function FlashcardReview({ cards, onComplete }: Props) {
                   <kbd className="px-2 py-0.5 text-xs bg-muted border border-border rounded">3</kbd>
                   <kbd className="px-2 py-0.5 text-xs bg-muted border border-border rounded">4</kbd>
                 </dd>
-              </div>
+              </div>}
               <div className="flex items-center justify-between">
-                <dt className="text-muted-foreground">重放音频 (听力)</dt>
+                <dt className="text-muted-foreground">重播原声</dt>
                 <dd><kbd className="px-2 py-0.5 text-xs bg-muted border border-border rounded">A</kbd></dd>
               </div>
               <div className="flex items-center justify-between">

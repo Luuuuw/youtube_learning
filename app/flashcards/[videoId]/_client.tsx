@@ -1,15 +1,15 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Loader2, AlertTriangle, ArrowLeft, Sparkles } from 'lucide-react';
+import { Loader2, AlertTriangle, ArrowLeft } from 'lucide-react';
 import FlashcardReview from '@/components/flashcard-review';
-import { useAuth } from '@/lib/auth-context';
 
 type Dimension = 'vocab' | 'listening' | 'sentence';
 type CardType = 'recognition' | 'audio_fill' | 'cloze';
 
 interface CardWithState {
   id: string;
+  favorite?: boolean;
   videoId: string;
   dimension: Dimension;
   type: CardType;
@@ -35,40 +35,10 @@ interface CardWithState {
 
 type DimChoice = 'all' | Dimension;
 
-interface DimMeta {
-  key: Dimension;
-  label: string;
-  emoji: string;
-  cardBg: string;
-  cardBorder: string;
-  accent: string;
-}
-
-const DIM_META: DimMeta[] = [
-  {
-    key: 'vocab',
-    label: '词汇',
-    emoji: '🔤',
-    cardBg: 'bg-indigo-500/5 hover:bg-indigo-500/10',
-    cardBorder: 'border-indigo-500/30',
-    accent: 'text-indigo-600 dark:text-indigo-400',
-  },
-  {
-    key: 'listening',
-    label: '听力',
-    emoji: '🎧',
-    cardBg: 'bg-blue-500/5 hover:bg-blue-500/10',
-    cardBorder: 'border-blue-500/30',
-    accent: 'text-blue-600 dark:text-blue-400',
-  },
-  {
-    key: 'sentence',
-    label: '句型',
-    emoji: '🧱',
-    cardBg: 'bg-purple-500/5 hover:bg-purple-500/10',
-    cardBorder: 'border-purple-500/30',
-    accent: 'text-purple-600 dark:text-purple-400',
-  },
+const DIM_META: { key: Dimension; label: string }[] = [
+  { key: 'vocab', label: '词汇' },
+  { key: 'listening', label: '听力' },
+  { key: 'sentence', label: '句型' },
 ];
 
 function getAuthHeaders(): Record<string, string> {
@@ -92,8 +62,7 @@ export default function VideoFlashcardsClient({ videoId }: Props) {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
 
-  // 当前进入复习的维度：null = 显示统计面板；'all' = 全维度混合复习；'vocab'/'listening'/'sentence' = 单维度复习
-  const [reviewing, setReviewing] = useState<DimChoice | null>(null);
+  const [reviewing, setReviewing] = useState<{ dimension: DimChoice; practiceOnly: boolean } | null>(null);
 
   const loadCards = useCallback(async () => {
     setLoading(true);
@@ -133,16 +102,16 @@ export default function VideoFlashcardsClient({ videoId }: Props) {
   const totalCount = cards.length;
   const totalDue = stats.vocab.due + stats.listening.due + stats.sentence.due;
 
-  // 选定维度的"到期"卡片用于 FlashcardReview
   const reviewCards = useMemo(() => {
-    if (reviewing === null) return [];
-    const dueCards = cards.filter(c => isDue(c.state));
-    if (reviewing === 'all') return dueCards;
-    return dueCards.filter(c => c.dimension === reviewing);
+    if (!reviewing) return [];
+    return cards.filter(card =>
+      (reviewing.dimension === 'all' || card.dimension === reviewing.dimension) &&
+      (reviewing.practiceOnly || isDue(card.state)),
+    );
   }, [cards, reviewing]);
 
   const onComplete = useCallback(() => {
-    // 复习完成后回到统计面板并刷新数据（让用户看到新的到期数）
+    // 返回时重新加载到期状态。
     setReviewing(null);
     loadCards();
   }, [loadCards]);
@@ -167,28 +136,28 @@ export default function VideoFlashcardsClient({ videoId }: Props) {
 
   // 复习模式
   if (reviewing !== null) {
-    const label = reviewing === 'all'
-      ? '全部维度'
-      : `${DIM_META.find(d => d.key === reviewing)?.emoji ?? ''} ${DIM_META.find(d => d.key === reviewing)?.label ?? ''}`;
+    const label = reviewing.dimension === 'all'
+      ? '全部卡片'
+      : DIM_META.find(d => d.key === reviewing.dimension)?.label;
     return (
       <>
         <div className="max-w-2xl mx-auto mb-4 flex items-center justify-between text-sm">
           <button
             type="button"
-            onClick={() => setReviewing(null)}
+            onClick={onComplete}
             className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground transition-colors"
           >
             <ArrowLeft className="h-4 w-4" />
-            返回统计
+            返回视频闪卡
           </button>
           <span className="text-muted-foreground">
-            正在复习：<span className="text-foreground font-medium">{label}</span>
+            {reviewing.practiceOnly ? '回看' : '正在复习'} · <span className="text-foreground font-medium">{label}</span>
           </span>
         </div>
         <FlashcardReview
-          key={reviewing}
+          practiceOnly={reviewing.practiceOnly}
           cards={reviewCards}
-          onComplete={onComplete}
+          onReturn={onComplete}
         />
       </>
     );
@@ -199,31 +168,29 @@ export default function VideoFlashcardsClient({ videoId }: Props) {
     <>
       {totalCount === 0 ? (
         <div className="max-w-2xl mx-auto bg-card border border-border rounded-xl p-12 text-center">
-          <div className="text-5xl mb-4">📇</div>
           <h2 className="text-xl font-semibold mb-2">这个视频还没有闪卡</h2>
-          <p className="text-sm text-muted-foreground">在视频学习页加入生词或等管理员生成闪卡后再来</p>
+          <p className="text-sm text-muted-foreground">可以在视频里把想记住的词加入闪卡。</p>
         </div>
       ) : (
         <>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-6">
             {DIM_META.map(d => {
               const s = stats[d.key];
-              const disabled = s.due === 0;
+              const disabled = s.total === 0;
               return (
                 <button
                   key={d.key}
                   type="button"
                   disabled={disabled}
-                  onClick={() => setReviewing(d.key)}
-                  className={`text-left border rounded-xl p-5 transition-colors ${d.cardBorder} ${disabled ? 'bg-muted/30 cursor-not-allowed opacity-60' : `${d.cardBg} cursor-pointer`}`}
+                  onClick={() => setReviewing({ dimension: d.key, practiceOnly: s.due === 0 })}
+                  className={`text-left border border-border rounded-xl p-5 transition-colors ${disabled ? 'bg-muted/30 cursor-not-allowed opacity-60' : 'bg-card hover:bg-muted/50 cursor-pointer'}`}
                 >
-                  <div className="text-2xl mb-2">{d.emoji}</div>
-                  <div className={`text-sm font-semibold mb-1 ${d.accent}`}>{d.label}</div>
+                  <div className="text-sm font-medium mb-1">{d.label}</div>
                   <div className="text-2xl font-bold">{s.total} <span className="text-xs text-muted-foreground font-normal">张</span></div>
                   <div className="text-xs text-muted-foreground mt-1">
                     {s.due > 0
-                      ? <><span className={d.accent}>{s.due}</span> 张到期</>
-                      : '暂无到期'}
+                      ? <>{s.due} 张待复习</>
+                      : s.total > 0 ? '回看卡片' : '暂无卡片'}
                   </div>
                 </button>
               );
@@ -232,20 +199,18 @@ export default function VideoFlashcardsClient({ videoId }: Props) {
 
           <div className="max-w-2xl mx-auto bg-card border border-border rounded-xl p-6 text-center">
             <div className="text-sm text-muted-foreground mb-3">
-              共 <b className="text-foreground">{totalCount}</b> 张卡片，今日到期 <b className="text-blue-500">{totalDue}</b> 张
+              共 <b className="text-foreground">{totalCount}</b> 张卡片，待复习 <b className="text-foreground">{totalDue}</b> 张
             </div>
             <button
               type="button"
-              disabled={totalDue === 0}
-              onClick={() => setReviewing('all')}
-              className={`px-6 py-2.5 text-sm font-medium rounded-md transition-opacity ${totalDue === 0 ? 'bg-muted text-muted-foreground cursor-not-allowed' : 'bg-primary text-primary-foreground hover:opacity-90'}`}
+              onClick={() => setReviewing({ dimension: 'all', practiceOnly: totalDue === 0 })}
+              className="rounded-md bg-primary px-6 py-2.5 text-sm font-medium text-primary-foreground hover:opacity-90"
             >
-              开始复习（混合所有维度）
+              {totalDue > 0 ? '开始复习' : '回看全部卡片'}
             </button>
             {totalDue === 0 && (
-              <div className="text-xs text-muted-foreground mt-3">今日所有卡片都已复习，明天再来</div>
+              <div className="text-xs text-muted-foreground mt-3">目前没有待复习的卡片</div>
             )}
-            <div className="text-xs text-muted-foreground mt-3">或点上方维度卡只复习该维度</div>
           </div>
         </>
       )}

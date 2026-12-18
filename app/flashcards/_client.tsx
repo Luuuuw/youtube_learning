@@ -9,6 +9,7 @@ type CardType = 'recognition' | 'audio_fill' | 'cloze';
 
 interface CardWithState {
   id: string;
+  favorite?: boolean;
   videoId: string;
   dimension: Dimension;
   type: CardType;
@@ -42,37 +43,15 @@ interface Stats {
   reviewsLast30d: number;
 }
 
-type DimFilter = 'all' | Dimension;
+type DimFilter = 'all' | 'favorites' | Dimension;
 
-const DIM_CHIPS: { key: DimFilter; label: string; cls: string }[] = [
-  {
-    key: 'all',
-    label: '全部',
-    cls: 'bg-foreground/10 text-foreground border-foreground/20 hover:bg-foreground/15',
-  },
-  {
-    key: 'vocab',
-    label: '🔤 词汇',
-    cls: 'bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/30 hover:bg-indigo-500/20',
-  },
-  {
-    key: 'listening',
-    label: '🎧 听力',
-    cls: 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30 hover:bg-blue-500/20',
-  },
-  {
-    key: 'sentence',
-    label: '🧱 句型',
-    cls: 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/30 hover:bg-purple-500/20',
-  },
+const DIM_CHIPS: { key: DimFilter; label: string }[] = [
+  { key: 'all', label: '全部' },
+  { key: 'vocab', label: '词汇' },
+  { key: 'listening', label: '听力' },
+  { key: 'sentence', label: '句型' },
+  { key: 'favorites', label: '我的收藏' },
 ];
-
-const ACTIVE_CLS: Record<DimFilter, string> = {
-  all: 'bg-foreground text-background border-foreground',
-  vocab: 'bg-indigo-500 text-white border-indigo-500',
-  listening: 'bg-blue-500 text-white border-blue-500',
-  sentence: 'bg-purple-500 text-white border-purple-500',
-};
 
 function getAuthHeaders(): Record<string, string> {
   const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
@@ -83,6 +62,7 @@ export default function FlashcardsClient() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [cards, setCards] = useState<CardWithState[]>([]);
   const [dim, setDim] = useState<DimFilter>('all');
+  const [session, setSession] = useState(0);
   const [loadingStats, setLoadingStats] = useState(true);
   const [loadingCards, setLoadingCards] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -100,21 +80,22 @@ export default function FlashcardsClient() {
     }
   }, []);
 
-  const loadCards = useCallback(async (d: DimFilter) => {
+  const loadCards = useCallback(async (d: DimFilter, signal: AbortSignal) => {
     setLoadingCards(true);
     setErr(null);
     try {
-      const qs = new URLSearchParams({ due_only: '1' });
-      if (d !== 'all') qs.set('dimension', d);
-      const r = await fetch(`/api/flashcards?${qs.toString()}`, { headers: getAuthHeaders() });
+      const qs = new URLSearchParams(d === 'favorites' ? { favorites: '1' } : { due_only: '1' });
+      if (d !== 'all' && d !== 'favorites') qs.set('dimension', d);
+      const r = await fetch(`/api/flashcards?${qs.toString()}`, { headers: getAuthHeaders(), signal });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const data = await r.json();
-      setCards(data.cards || []);
+      if (!signal.aborted) setCards(data.cards || []);
     } catch (e) {
+      if (signal.aborted) return;
       setErr(e instanceof Error ? e.message : '加载卡片失败');
       setCards([]);
     } finally {
-      setLoadingCards(false);
+      if (!signal.aborted) setLoadingCards(false);
     }
   }, []);
 
@@ -123,23 +104,25 @@ export default function FlashcardsClient() {
   }, [loadStats]);
 
   useEffect(() => {
-    loadCards(dim);
-  }, [dim, loadCards]);
+    const controller = new AbortController();
+    loadCards(dim, controller.signal);
+    return () => controller.abort();
+  }, [dim, loadCards, session]);
 
-  const onComplete = useCallback(() => {
-    // 复习完成后刷新统计 + 当前维度的到期卡（FSRS 已把它们推到未来）
-    loadStats();
-    loadCards(dim);
-  }, [loadStats, loadCards, dim]);
+  const favoritesMode = dim === 'favorites';
+  const restartFavorites = () => {
+    setLoadingCards(true);
+    setSession(value => value + 1);
+  };
 
   return (
     <>
       {/* Stats 区 */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
-        <StatCard label="到期" value={stats?.due} loading={loadingStats} accent="text-blue-500" />
-        <StatCard label="新卡" value={stats?.new} loading={loadingStats} accent="text-emerald-500" />
-        <StatCard label="总卡" value={stats?.total} loading={loadingStats} accent="text-foreground" />
-        <StatCard label="已掌握" value={stats?.mastered} loading={loadingStats} accent="text-amber-500" />
+        <StatCard label="待复习" value={stats?.due} loading={loadingStats} />
+        <StatCard label="新卡" value={stats?.new} loading={loadingStats} />
+        <StatCard label="全部卡片" value={stats?.total} loading={loadingStats} />
+        <StatCard label="已掌握" value={stats?.mastered} loading={loadingStats} />
       </div>
 
       {/* 维度筛选 */}
@@ -148,18 +131,21 @@ export default function FlashcardsClient() {
           const active = dim === c.key;
           const count = c.key === 'all'
             ? (stats?.total ?? 0)
-            : (stats?.dimensions[c.key as Dimension] ?? 0);
+            : c.key === 'favorites' ? null : (stats?.dimensions[c.key] ?? 0);
           return (
             <button
               key={c.key}
               type="button"
-              onClick={() => setDim(c.key)}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-sm transition-colors ${active ? ACTIVE_CLS[c.key] : c.cls}`}
+              aria-pressed={active}
+              onClick={() => {
+                if (active) return;
+                setLoadingCards(true);
+                setDim(c.key);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border text-sm transition-colors ${active ? 'border-foreground/25 bg-muted text-foreground' : 'border-transparent text-muted-foreground hover:bg-muted/60'}`}
             >
               <span>{c.label}</span>
-              <span className={`text-xs ${active ? 'opacity-90' : 'opacity-70'}`}>
-                ({count})
-              </span>
+              {count !== null && <span className="text-xs opacity-70">({count})</span>}
             </button>
           );
         })}
@@ -181,9 +167,12 @@ export default function FlashcardsClient() {
         </div>
       ) : (
         <FlashcardReview
-          key={dim}
+          key={`${dim}-${session}`}
           cards={cards}
-          onComplete={onComplete}
+          onComplete={favoritesMode ? undefined : loadStats}
+          practiceOnly={favoritesMode}
+          onReturn={favoritesMode && cards.length > 0 ? restartFavorites : undefined}
+          returnLabel="再看一遍"
         />
       )}
     </>
@@ -191,15 +180,15 @@ export default function FlashcardsClient() {
 }
 
 function StatCard({
-  label, value, loading, accent,
-}: { label: string; value: number | undefined; loading: boolean; accent: string }) {
+  label, value, loading,
+}: { label: string; value: number | undefined; loading: boolean }) {
   return (
     <div className="bg-card border border-border rounded-xl p-4">
       <div className="text-xs text-muted-foreground mb-1">{label}</div>
       {loading ? (
         <div className="h-7 w-12 bg-muted rounded animate-pulse" />
       ) : (
-        <div className={`text-2xl font-bold ${accent}`}>{value ?? 0}</div>
+        <div className="text-2xl font-medium tabular-nums">{value ?? 0}</div>
       )}
     </div>
   );

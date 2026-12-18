@@ -17,6 +17,7 @@ import path from 'path';
 import { atomicWriteJsonSync } from '@/lib/atomic-write';
 import { DATA_DIR } from '@/lib/data-dir';
 import { seedBundledFlashcards } from '@/lib/seed-data';
+import listeningCorrections from './flashcard-listening-corrections.json';
 import {
   FlashcardState,
   FlashcardRating,
@@ -58,6 +59,9 @@ export interface Flashcard {
   reviewedByAdmin: boolean;
   createdAt: string;
 }
+
+type ListeningCorrection = Pick<Flashcard, 'front' | 'back' | 'context' | 'audioStart' | 'audioEnd' | 'hint'>;
+const correctedListeningCards: Partial<Record<string, ListeningCorrection | null>> = listeningCorrections;
 
 export interface FlashcardLog {
   id: string;
@@ -239,10 +243,20 @@ class FlashcardCache {
 
   // 用户视角的卡片列表：自己的 + shared
   // 词汇维度去重：同 (videoId, word) 优先 user 自己的
-  listForUser(owner: string, opts: { videoId?: string; dimension?: Dimension } = {}): Flashcard[] {
+  listForUser(owner: string, opts: { videoId?: string; dimension?: Dimension; cardIds?: ReadonlySet<string> } = {}): Flashcard[] {
     let list = this.cards.filter(c => c.owner === owner || c.owner === SHARED_OWNER);
+    // Apply reviewed listening corrections to bundled and persistent copies by ID.
+    // A null entry hides a duplicate while retaining its review history.
+    list = list.flatMap(card => {
+      if (card.dimension !== 'listening' || card.owner !== SHARED_OWNER || card.source !== 'ai') return [card];
+      const correction = correctedListeningCards[card.id];
+      if (correction === null) return [];
+      return [correction ? { ...card, ...correction } : card];
+    });
     if (opts.videoId) list = list.filter(c => c.videoId === opts.videoId);
     if (opts.dimension) list = list.filter(c => c.dimension === opts.dimension);
+
+    if (opts.cardIds) return list.filter(card => opts.cardIds?.has(card.id));
 
     // 词汇去重
     const userVocabKeys = new Set<string>();

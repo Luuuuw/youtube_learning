@@ -179,7 +179,7 @@ function findCueContaining(subs: Subtitle[], word: string): Subtitle | null {
 // ---------- Prompt 构造 ----------
 
 function buildVocabPrompt(enFullText: string, zhFullText: string): { sys: string; user: string } {
-  const sys = `你是英语学习闪卡生成助手。从字幕中抽取 CEFR B1-C1 难度的生词（最多 12 个），排除 A1-A2 常见词（the/is/have/go 等）、专有名词、纯介词/连词。每个词给出词性、CEFR 等级、中文释义、原句、原句起止时间。
+  const sys = `你是英语学习闪卡生成助手。从字幕中抽取 CEFR B1-C1 难度的生词（最多 12 个），排除 A1-A2 常见词（the/is/have/go 等）、专有名词、纯介词/连词。优先选择在日常交流里能直接复用的词或表达。中文释义只写视频里用到的意思，用自然简洁的中文，避免堆砌近义词和术语。每项给出词性、CEFR 等级、中文释义、原句、原句起止时间。
 
 只输出严格的 JSON：
 {"cards":[{"word":"procrastinate","pos":"verb","cefr":"B2","definition_zh":"拖延","context_sentence":"...","context_start":45.3,"context_end":48.1}]}`;
@@ -189,7 +189,7 @@ ${enFullText}
 中文翻译参考：
 ${zhFullText}
 
-请抽取 8-12 个 CEFR B1-C1 的实用生词，按重要性排序。`;
+最多抽取 12 个 CEFR B1-C1 的实用词或表达，按复用价值排序。没有合适的可以少选。`;
   return { sys, user };
 }
 

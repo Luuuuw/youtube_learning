@@ -54,7 +54,7 @@ const FlashcardAudio = forwardRef<FlashcardAudioHandle, Props>(function Flashcar
       v.addEventListener('loadedmetadata', seek, { once: true });
       return () => v.removeEventListener('loadedmetadata', seek);
     }
-  }, [videoId, startTime, autoPlay]);
+  }, [videoSource, startTime, autoPlay]);
 
   const handleTimeUpdate = () => {
     const v = videoRef.current;
@@ -70,7 +70,7 @@ const FlashcardAudio = forwardRef<FlashcardAudioHandle, Props>(function Flashcar
   const pct = Math.min(100, (played / span) * 100);
 
   return (
-    <div className="bg-card border border-border rounded-xl p-4">
+    <div className="rounded-lg border border-border px-3 py-2">
       <video
         ref={videoRef}
         src={videoSource}
@@ -78,27 +78,25 @@ const FlashcardAudio = forwardRef<FlashcardAudioHandle, Props>(function Flashcar
         onError={advanceSource}
         preload="metadata"
         playsInline
-        className="w-full max-h-48 rounded-lg bg-black"
+        className="sr-only" aria-hidden="true"
       />
 
-      <div className="mt-3">
+      <div className="flex flex-col-reverse gap-2">
         <div className="h-1.5 bg-muted rounded-full overflow-hidden">
           <div
-            className="h-full bg-blue-500 transition-all duration-100"
+            className="h-full bg-foreground/35"
             style={{ width: `${pct}%` }}
           />
         </div>
-        <div className="flex items-center justify-between mt-2 text-xs text-muted-foreground">
-          <span>
-            [{startTime.toFixed(1)}s - {actualEnd.toFixed(1)}s] 已播 {played.toFixed(1)}s
-          </span>
+        <div className="flex items-center text-sm">
           <button
             type="button"
             onClick={replay}
-            title="重播 (A)"
-            className="inline-flex items-center justify-center h-8 w-8 rounded-full bg-blue-500/10 text-blue-700 dark:text-blue-400 border border-blue-500/30 hover:bg-blue-500/20 transition-colors"
+            title="播放原声 (A)"
+            className="inline-flex items-center gap-2 rounded-md px-2 py-1 hover:bg-muted"
           >
-            <RotateCcw className="h-4 w-4" />
+            <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+            播放原声
           </button>
         </div>
       </div>

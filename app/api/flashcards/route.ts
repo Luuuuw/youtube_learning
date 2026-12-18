@@ -6,6 +6,7 @@ import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAuth, unauthorizedResponse } from '@/lib/auth-middleware';
 import { flashcardDb, Dimension, SHARED_OWNER } from '@/lib/flashcard-db';
+import { getFavoriteFlashcardIds, setFlashcardFavorite } from '@/lib/flashcard-favorites';
 import { DATA_DIR } from '@/lib/data-dir';
 
 const VALID_DIMENSIONS: Dimension[] = ['vocab', 'listening', 'sentence'];
@@ -30,6 +31,17 @@ export async function GET(req: NextRequest) {
     : undefined;
   const dueOnly = searchParams.get('due_only') === '1';
 
+  const favoriteIds = getFavoriteFlashcardIds(owner);
+  if (searchParams.get('favorites') === '1') {
+    const cards = flashcardDb.listForUser(owner, { videoId, dimension, cardIds: favoriteIds });
+    const byId = new Map(cards.map(card => [card.id, card]));
+    return NextResponse.json({
+      cards: Array.from(favoriteIds, id => byId.get(id))
+        .filter(card => card !== undefined)
+        .map(card => ({ ...card, favorite: true, state: flashcardDb.getState(card.id, owner) })),
+    });
+  }
+
   if (dueOnly) {
     const due = flashcardDb.getDueForUser(owner, { videoId, dimension });
 
@@ -49,7 +61,7 @@ export async function GET(req: NextRequest) {
     if (!applyCap) {
       // 单个维度：不过滤，不截断，全部返回
       return NextResponse.json({
-        cards: due.map(({ card, state }) => ({ ...card, state })),
+        cards: due.map(({ card, state }) => ({ ...card, state, favorite: favoriteIds.has(card.id) })),
         newCardsToday: 0,
         newCardsLimit: 0,
       });
@@ -93,7 +105,7 @@ export async function GET(req: NextRequest) {
     );
     const result = [...limitedNew, ...alreadyShownNew, ...reviewCards];
     return NextResponse.json({
-      cards: result.map(({ card, state }) => ({ ...card, state })),
+      cards: result.map(({ card, state }) => ({ ...card, state, favorite: favoriteIds.has(card.id) })),
       newCardsToday: shownIds.size,
       newCardsLimit: MAX_NEW_CARDS_PER_DAY,
     });
@@ -103,8 +115,34 @@ export async function GET(req: NextRequest) {
   const out = cards.map(c => ({
     ...c,
     state: flashcardDb.getState(c.id, owner),
+    favorite: favoriteIds.has(c.id),
   }));
   return NextResponse.json({ cards: out });
+}
+
+export async function PUT(req: NextRequest) {
+  const auth = verifyAuth(req);
+  if (!auth.valid) return unauthorizedResponse();
+  const owner = auth.code!;
+
+  const body = await req.json().catch(() => null);
+  const { cardId, favorite } = body ?? {};
+  if (typeof cardId !== 'string' || !cardId || typeof favorite !== 'boolean') {
+    return NextResponse.json({ error: '无效的收藏请求' }, { status: 400 });
+  }
+
+  const card = flashcardDb.getCard(cardId);
+  if (favorite && (!card || (card.owner !== owner && card.owner !== SHARED_OWNER))) {
+    return NextResponse.json({ error: '卡片不存在' }, { status: 404 });
+  }
+
+  try {
+    setFlashcardFavorite(owner, cardId, favorite);
+  } catch (error) {
+    console.error('[flashcards] 收藏保存失败', error);
+    return NextResponse.json({ error: '收藏保存失败，请重试' }, { status: 500 });
+  }
+  return NextResponse.json({ favorite });
 }
 
 export async function DELETE(req: NextRequest) {
