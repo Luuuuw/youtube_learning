@@ -61,7 +61,7 @@ export interface Flashcard {
 }
 
 type ListeningCorrection = Pick<Flashcard, 'front' | 'back' | 'context' | 'audioStart' | 'audioEnd' | 'hint'>;
-const correctedListeningCards: Partial<Record<string, ListeningCorrection | null>> = listeningCorrections;
+const correctedListeningCards: Partial<Record<string, ListeningCorrection | string | null>> = listeningCorrections;
 
 export interface FlashcardLog {
   id: string;
@@ -246,10 +246,17 @@ class FlashcardCache {
   listForUser(owner: string, opts: { videoId?: string; dimension?: Dimension; cardIds?: ReadonlySet<string> } = {}): Flashcard[] {
     let list = this.cards.filter(c => c.owner === owner || c.owner === SHARED_OWNER);
     // Apply reviewed listening corrections to bundled and persistent copies by ID.
-    // A null entry hides a duplicate while retaining its review history.
+    // A different card ID replaces a duplicate in the study queue.
+    // If someone already saved the duplicate, keep its bookmark and show the corrected prompt.
+    // Null retires a card that has no reliable replacement.
     list = list.flatMap(card => {
       if (card.dimension !== 'listening' || card.owner !== SHARED_OWNER || card.source !== 'ai') return [card];
-      const correction = correctedListeningCards[card.id];
+      let correction = correctedListeningCards[card.id];
+      if (typeof correction === 'string') {
+        if (!opts.cardIds?.has(card.id)) return [];
+        const replacement = correctedListeningCards[correction];
+        correction = replacement && typeof replacement === 'object' ? replacement : null;
+      }
       if (correction === null) return [];
       return [correction ? { ...card, ...correction } : card];
     });
