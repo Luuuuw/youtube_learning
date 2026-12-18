@@ -38,6 +38,9 @@ interface ShadowSpeakProps {
   videoUrl: string;
   videoId?: string;
   isAdmin?: boolean;
+  initialIndex?: number;
+  accent?: 'american' | 'british';
+  onPractice?: (cue: Subtitle) => void;
 }
 
 function ClipPlayer({
@@ -343,9 +346,12 @@ export default function ShadowSpeak({
   videoUrl,
   videoId = '',
   isAdmin = false,
+  initialIndex = 0,
+  accent,
+  onPractice,
 }: ShadowSpeakProps) {
   const { src: playableVideoUrl, advance: advanceVideoSource } = useVideoSourceWithFallback(videoUrl);
-  const [currentIndex, setCurrentIndex] = useState(0);
+  const [currentIndex, setCurrentIndex] = useState(initialIndex);
   const [phase, setPhase] = useState<Phase>('idle');
   const [transcript, setTranscript] = useState('');
   const [result, setResult] = useState<ShadowResult | null>(null);
@@ -516,14 +522,15 @@ export default function ShadowSpeak({
 
   const stopRecognition = useCallback(() => {
     if (recognitionRef.current) {
-      try { recognitionRef.current.stop(); } catch {}
+      const rec = recognitionRef.current;
       recognitionRef.current = null;
+      try { rec.stop(); } catch {}
     }
   }, []);
 
   useEffect(() => {
     return () => { stopRecognition(); };
-  }, [stopRecognition]);
+  }, [open, stopRecognition]);
 
   const finishListening = useCallback((text: string) => {
     stopRecognition();
@@ -536,6 +543,7 @@ export default function ShadowSpeak({
     const r = compareTranscript(currentSub.text, text, speakDuration, expectedDuration);
     setResult(r);
     setPhase('result');
+    onPractice?.(currentSub);
     setCurrentIndex(ci => {
       setResultMap(prev => {
         const next = new Map(prev);
@@ -544,96 +552,100 @@ export default function ShadowSpeak({
       });
       return ci;
     });
-  }, [currentSub, stopRecognition]);
+  }, [currentSub, onPractice, stopRecognition]);
 
   useEffect(() => {
     finishRef.current = finishListening;
   }, [finishListening]);
 
-  useEffect(() => {
-    transcriptRef.current = transcript;
-  }, [transcript]);
-
   const startListening = useCallback(() => {
-    if (!speechSupported) return;
-    stopRecognition();
+    if (!speechSupported || recognitionRef.current) return;
     setMicError(null);
     setAiScore(null);
-
-    const w = window as unknown as Record<string, unknown>;
-    const SR = (w.SpeechRecognition || w.webkitSpeechRecognition) as new () => {
-      lang: string;
-      continuous: boolean;
-      interimResults: boolean;
-      onresult: (event: unknown) => void;
-      onerror: (event: unknown) => void;
-      onend: () => void;
-      start(): void;
-      stop(): void;
-    };
-    if (!SR) return;
-
-    const rec = new SR();
-    rec.lang = 'en-US';
-    rec.continuous = true;
-    rec.interimResults = true;
-
-    let finalText = '';
-    rec.onresult = (event: unknown) => {
-      const srEvent = event as { results: { isFinal: boolean; [0]: { transcript: string } }[] };
-      let interim = '';
-      for (let i = 0; i < srEvent.results.length; i++) {
-        if (srEvent.results[i].isFinal) {
-          finalText += srEvent.results[i][0].transcript + ' ';
-        } else {
-          interim += srEvent.results[i][0].transcript;
-        }
-      }
-      setTranscript((finalText + interim).trim());
-    };
-
-    rec.onerror = (event: unknown) => {
-      const srError = event as { error?: string };
-      stopRecognition();
-      if (srError.error === 'not-allowed' || srError.error === 'service-not-allowed') {
-        setMicError('麦克风权限被拒绝，请在浏览器设置中允许麦克风访问');
-        setPhase('idle');
-        return;
-      }
-      const textToUse = finalText.trim() || transcriptRef.current.trim();
-      if (textToUse) {
-        finishRef.current(textToUse);
-      } else {
-        setPhase('idle');
-      }
-    };
-
-    rec.onend = () => {
-      const textToUse = finalText.trim() || transcriptRef.current.trim();
-      if (textToUse) {
-        finishRef.current(textToUse);
-      } else {
-        setPhase('idle');
-      }
-    };
-
-    recognitionRef.current = rec;
-    rec.start();
-    speakStartRef.current = Date.now();
-    setPhase('listening');
+    transcriptRef.current = '';
     setTranscript('');
     setResult(null);
-  }, [speechSupported, stopRecognition]);
+
+    const w = window as unknown as Record<string, unknown>;
+    const Recognition = (w.SpeechRecognition || w.webkitSpeechRecognition) as
+      | (new () => NonNullable<typeof recognitionRef.current>)
+      | undefined;
+    if (!Recognition) return;
+
+    const startedAt = Date.now();
+    try {
+      const rec = new Recognition();
+      rec.lang = accent === 'british' ? 'en-GB' : 'en-US';
+      // Each practice attempt covers one sentence.
+      rec.continuous = false;
+      rec.interimResults = true;
+
+      rec.onresult = (event: unknown) => {
+        if (recognitionRef.current !== rec) return;
+        const { results } = event as { results: ArrayLike<{ 0: { transcript: string } }> };
+        const text = Array.from(results, result => result[0].transcript).join(' ').trim();
+        transcriptRef.current = text;
+        setTranscript(text);
+      };
+
+      rec.onerror = (event: unknown) => {
+        if (recognitionRef.current !== rec) return;
+        recognitionRef.current = null;
+        setPhase('idle');
+        const { error } = event as { error?: string };
+        switch (error) {
+          case 'not-allowed':
+            setMicError('麦克风权限被拒绝。请在浏览器中允许本站使用麦克风，再试一次。');
+            break;
+          case 'audio-capture':
+            setMicError('浏览器未能打开麦克风。请检查输入设备是否已连接并可用。');
+            break;
+          case 'no-speech':
+            setMicError('没有检测到说话声。点击后请靠近麦克风读出当前句子。');
+            break;
+          case 'network':
+          case 'service-not-allowed':
+          case 'language-not-supported':
+            setMicError('当前浏览器的语音识别服务不可用。请检查网络，或在 Chrome 中打开本页重试。');
+            break;
+          default:
+            setMicError('语音识别已中断，请点击麦克风重试。');
+        }
+      };
+
+      rec.onend = () => {
+        if (recognitionRef.current !== rec) return;
+        recognitionRef.current = null;
+        if (transcriptRef.current) {
+          finishRef.current(transcriptRef.current);
+          return;
+        }
+        setPhase('idle');
+        setMicError(Date.now() - startedAt < 1000
+          ? '浏览器刚启动就结束了语音识别。请检查麦克风权限，或在 Chrome 中打开本页重试。'
+          : '没有识别到文字。请确认麦克风能收音后重试。');
+      };
+
+      recognitionRef.current = rec;
+      speakStartRef.current = startedAt;
+      rec.start();
+      setPhase('listening');
+    } catch {
+      recognitionRef.current = null;
+      setPhase('idle');
+      setMicError('无法启动语音识别。请检查麦克风权限后重试。');
+    }
+  }, [accent, speechSupported]);
 
   const stopListening = useCallback(() => {
-    stopRecognition();
-    const textToUse = transcript.trim() || transcriptRef.current.trim();
-    if (textToUse && currentSub) {
-      finishRef.current(textToUse);
-    } else {
+    try {
+      recognitionRef.current?.stop();
+    } catch {
+      stopRecognition();
       setPhase('idle');
+      setMicError('语音识别已中断，请点击麦克风重试。');
     }
-  }, [stopRecognition, transcript, currentSub]);
+  }, [stopRecognition]);
 
   const fetchAiScore = useCallback(async () => {
     if (!result || !currentSub || !transcript) return;
@@ -663,6 +675,7 @@ export default function ShadowSpeak({
   }, [result, currentSub, transcript]);
 
   const jumpToIndex = useCallback((index: number) => {
+    stopRecognition();
     setCurrentIndex(index);
     setPhase('idle');
     setTranscript('');
@@ -673,7 +686,7 @@ export default function ShadowSpeak({
     setLoopPlaying(false);
     setAiScore(null);
     setAiScoreLoading(false);
-  }, []);
+  }, [stopRecognition]);
 
   const goNext = useCallback(() => {
     if (currentIndex < subtitles.length - 1) {
@@ -807,7 +820,7 @@ export default function ShadowSpeak({
               <Mic className="h-4 w-4 text-white" />
             </div>
             <div>
-              <h2 className="font-semibold text-base">影子跟读</h2>
+              <h2 className="font-semibold text-base">{accent ? (accent === 'british' ? '英音跟读' : '美音跟读') : '影子跟读'}</h2>
               <p className="text-[11px] text-muted-foreground">
                 {hasSubtitles ? `${currentIndex + 1} / ${subtitles.length} 句` : '暂无字幕'}
                 {avgScore !== null && <span className="ml-1.5 text-violet-500">平均 {avgScore} 分</span>}
