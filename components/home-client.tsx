@@ -335,8 +335,8 @@ export default function HomeClient({ videos: initialVideos }: HomeClientProps) {
                   </button>
                 )}
                 <LearningCalendar userCode={userCode} role={role} />
-                <Link href="/shadowing" className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted">
-                  影子跟读
+                <Link href="/practice" className="rounded-lg border border-border px-3 py-2 text-sm font-medium hover:bg-muted">
+                  专项练习
                 </Link>
                 <UserNav />
               </div>

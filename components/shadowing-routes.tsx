@@ -88,8 +88,8 @@ export default function ShadowingRoutes({ videos, account }: { videos: VideoMeta
 
   return (
     <main className="mx-auto min-h-screen max-w-3xl px-5 py-8 sm:px-8 sm:py-12">
-      <Link href="/" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-        <ChevronLeft className="h-4 w-4" /> 返回首页
+      <Link href="/practice" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        <ChevronLeft className="h-4 w-4" /> 返回专项练习
       </Link>
 
       <h1 className="mt-7 flex items-center gap-3 text-3xl font-semibold tracking-tight">

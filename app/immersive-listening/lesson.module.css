@@ -1,0 +1,116 @@
+.chapterLine {
+  display: block;
+  height: 1px;
+  background: #515a4f;
+  transition: background-color .28s ease;
+}
+
+.chapterLine[data-filled="true"] {
+  background: #c5a475;
+}
+
+.arrive {
+  animation: arrive .32s ease-out both;
+}
+
+.feedback {
+  animation: arrive .24s ease-out both;
+}
+
+.confetti {
+  position: absolute;
+  z-index: 3;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  top: 55%;
+  left: 50%;
+}
+
+.confetti i {
+  position: absolute;
+  width: 5px;
+  height: 8px;
+  border-radius: 1px;
+  background: var(--tint);
+  opacity: 0;
+  animation: paper 850ms var(--delay) cubic-bezier(.12, .64, .24, 1) both;
+}
+
+.confetti i:nth-child(3n) {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+}
+
+@keyframes paper {
+  0% { transform: translate(0, 0) rotate(0); opacity: 0; }
+  18% { opacity: 1; }
+  65% { opacity: .9; }
+  100% { transform: translate(var(--dx), var(--dy)) rotate(var(--turn)); opacity: 0; }
+}
+
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .arrive, .feedback { animation: none; }
+  .chapterLine { transition: none; }
+  .confetti { display: none; }
+}
+
+.notepad {
+  border: 0;
+  border-bottom: 1px solid #667368;
+  background: transparent;
+  transition: border-color .2s ease;
+}
+
+.notepad:focus {
+  border-bottom-color: #e2bd77;
+}
+
+.playheadRail {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: #10151088;
+  pointer-events: none;
+}
+
+.playheadRail span {
+  display: block;
+  height: 100%;
+  background: #e7c489;
+}
+
+.clueFilmstrip {
+  height: clamp(54px, 10svh, 94px);
+  background-size: cover;
+  background-position: center 54%;
+}
+
+.clueMedia {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.phrase {
+  color: #c7ccbe;
+  transition: color 120ms ease, border-color 120ms ease;
+}
+
+.phrase:hover, .phrase:focus-visible, .phrase[data-current="true"] {
+  color: #ffdc98;
+  border-color: #d5ba87;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notepad, .phrase { transition: none; }
+}
