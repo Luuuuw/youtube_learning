@@ -1,3 +1,4 @@
+import { acquireAiWork } from '@/lib/ai-request-limit';
 import { AI_MODELS } from '@/lib/ai-models';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAdmin } from '@/lib/auth-middleware';
@@ -36,6 +37,7 @@ export async function POST(req: NextRequest) {
   const admin = verifyAdmin(req);
   if (!admin.valid) return admin.response;
 
+  let releaseAiWork: (() => void) | undefined;
   try {
     const { videoId, subtitle: cue } = await req.json() as {
       videoId?: unknown;
@@ -146,6 +148,10 @@ export async function POST(req: NextRequest) {
 
 请提供完整的跟读分析。`;
 
+    const admission = acquireAiWork(admin.code, 'maintenance');
+    if (!admission.allowed) return admission.response;
+    releaseAiWork = admission.release;
+
     const content = await callMiniMax(
       [
         { role: 'system', content: systemPrompt },
@@ -180,5 +186,7 @@ export async function POST(req: NextRequest) {
     const msg = e instanceof Error ? e.message : '分析失败';
     console.error('[shadow-speak/analyze]', msg);
     return NextResponse.json({ error: msg }, { status: 500 });
+  } finally {
+    releaseAiWork?.();
   }
 }

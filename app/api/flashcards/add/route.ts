@@ -1,3 +1,4 @@
+import { acquireAiWork } from '@/lib/ai-request-limit';
 // POST /api/flashcards/add
 //   手动 / AI 辅助添加单张闪卡，支持三种 action：
 //    vocab: { action, videoId, word, definition, pos?, startTime?, endTime? }
@@ -104,6 +105,7 @@ export async function POST(req: NextRequest) {
     startTime?: number;
     endTime?: number;
   };
+  let releaseAiWork: (() => void) | undefined;
   try {
     body = await req.json();
   } catch {
@@ -141,6 +143,10 @@ export async function POST(req: NextRequest) {
       if (!sentence) return NextResponse.json({ error: '缺少 sentence' }, { status: 400 });
 
       const { sys, user } = makeListeningPrompt(sentence);
+      const admission = acquireAiWork(owner);
+      if (!admission.allowed) return admission.response;
+      releaseAiWork = admission.release;
+
       const raw = await callDS(sys, user);
       const ai = raw as { front_with_blank?: string; correct?: string; distractors?: string[] };
 
@@ -200,5 +206,7 @@ export async function POST(req: NextRequest) {
   } catch (e) {
     console.error('[flashcards/add]', e);
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
+  } finally {
+    releaseAiWork?.();
   }
 }

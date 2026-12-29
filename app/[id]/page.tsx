@@ -5,6 +5,7 @@ import { getVideoById } from '@/lib/videos';
 import { triggerBackgroundTranslation } from '@/lib/translate';
 import VideoLearningPage from '@/components/video-learning-page';
 import { checkPageAuth } from '@/lib/auth-check';
+import { acquireAiWork } from '@/lib/ai-request-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,8 +39,11 @@ export default async function VideoPage({
   }
 
   // 如果需要翻译（无字幕或覆盖率 < 50%），后台触发但不阻塞页面
-  if (videoData.zhSubtitles.length === 0 || videoData.zhNeedsRetranslate) {
-    triggerBackgroundTranslation(videoData.id);
+  if (auth.username && (videoData.zhSubtitles.length === 0 || videoData.zhNeedsRetranslate)) {
+    const admission = acquireAiWork(auth.username, 'maintenance');
+    if (admission.allowed) {
+      void triggerBackgroundTranslation(videoData.id).finally(admission.release);
+    }
   }
 
   return (

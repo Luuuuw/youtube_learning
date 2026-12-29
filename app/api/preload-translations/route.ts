@@ -1,3 +1,4 @@
+import { acquireAiWork } from '@/lib/ai-request-limit';
 import { verifyAdmin } from '@/lib/auth-middleware';
 import { NextRequest, NextResponse } from 'next/server';
 import { translateSubtitlesForVideo, getVideosNeedingTranslation } from '@/lib/translate';
@@ -10,6 +11,7 @@ const CONTENT_DIR = path.join(process.cwd(), 'public', 'content');
 export async function POST(req: NextRequest) {
   const admin = verifyAdmin(req);
   if (!admin.valid) return admin.response;
+  let releaseAiWork: (() => void) | undefined;
   try {
     const videos = getVideosNeedingTranslation();
     const toTranslate = videos.filter((v) => v.hasEn && !v.hasZh);
@@ -17,6 +19,10 @@ export async function POST(req: NextRequest) {
     if (toTranslate.length === 0) {
       return NextResponse.json({ message: '所有视频已有中文字幕', total: videos.length, translated: 0 });
     }
+
+    const admission = acquireAiWork(admin.code, 'maintenance');
+    if (!admission.allowed) return admission.response;
+    releaseAiWork = admission.release;
 
     const results: { videoId: string; status: string; count?: number }[] = [];
 
@@ -51,6 +57,8 @@ export async function POST(req: NextRequest) {
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : '未知错误';
     return NextResponse.json({ error: msg }, { status: 500 });
+  } finally {
+    releaseAiWork?.();
   }
 }
 

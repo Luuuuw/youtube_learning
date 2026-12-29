@@ -1,3 +1,4 @@
+import { acquireAiWork } from '@/lib/ai-request-limit';
 import { verifyAdmin } from '@/lib/auth-middleware';
 import { AI_MODELS } from '@/lib/ai-models';
 import { NextRequest, NextResponse } from 'next/server';
@@ -38,6 +39,7 @@ export async function POST(req: NextRequest) {
   const admin = verifyAdmin(req);
   if (!admin.valid) return admin.response;
 
+  let releaseAiWork: (() => void) | undefined;
   try {
     const { videoId } = await req.json();
     if (!videoId || typeof videoId !== 'string') {
@@ -63,6 +65,10 @@ export async function POST(req: NextRequest) {
     }
 
     const userPrompt = `标题: ${title}\n描述: ${description}`;
+
+    const admission = acquireAiWork(admin.code, 'maintenance');
+    if (!admission.allowed) return admission.response;
+    releaseAiWork = admission.release;
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 30000);
@@ -124,5 +130,7 @@ export async function POST(req: NextRequest) {
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : '未知错误';
     return NextResponse.json({ error: msg }, { status: 500 });
+  } finally {
+    releaseAiWork?.();
   }
 }

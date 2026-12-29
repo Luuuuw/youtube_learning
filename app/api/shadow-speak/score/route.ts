@@ -1,19 +1,10 @@
+import { acquireAiWork } from '@/lib/ai-request-limit';
 import { AI_MODELS } from '@/lib/ai-models';
 import { NextRequest, NextResponse } from 'next/server';
-import authSessions from '@/lib/auth-sessions';
+import { verifyAuth, unauthorizedResponse } from '@/lib/auth-middleware';
 
 const MINIMAX_API_URL = AI_MODELS.minimax_chat.endpoint;
 const API_TIMEOUT_MS = 30_000;
-
-function verifyAuth(req: NextRequest): boolean {
-  const authHeader = req.headers.get('authorization');
-  if (!authHeader) return false;
-  const token = authHeader.replace('Bearer ', '');
-  const session = authSessions.get(token);
-  if (!session) return false;
-  if (Date.now() - session.createdAt > 7 * 24 * 60 * 60 * 1000) return false;
-  return true;
-}
 
 async function callMiniMax(messages: { role: string; content: string }[], apiKey: string): Promise<string> {
   const controller = new AbortController();
@@ -37,10 +28,10 @@ async function callMiniMax(messages: { role: string; content: string }[], apiKey
 }
 
 export async function POST(req: NextRequest) {
-  if (!verifyAuth(req)) {
-    return NextResponse.json({ error: '请先登录' }, { status: 401 });
-  }
+  const auth = verifyAuth(req);
+  if (!auth.valid || !auth.code) return unauthorizedResponse();
 
+  let releaseAiWork: (() => void) | undefined;
   try {
     const { originalText, transcript, speakDuration, expectedDuration } = await req.json() as {
       originalText?: string;
@@ -49,7 +40,10 @@ export async function POST(req: NextRequest) {
       expectedDuration?: number;
     };
 
-    if (!originalText || !transcript) {
+    if (typeof originalText !== 'string' || !originalText.trim() || originalText.length > 4000 ||
+        typeof transcript !== 'string' || !transcript.trim() || transcript.length > 4000 ||
+        (speakDuration !== undefined && !Number.isFinite(speakDuration)) ||
+        (expectedDuration !== undefined && !Number.isFinite(expectedDuration))) {
       return NextResponse.json({ error: '缺少必要参数' }, { status: 400 });
     }
 
@@ -59,6 +53,10 @@ export async function POST(req: NextRequest) {
     }
 
     const prompt = `Evaluate shadow speaking. Original: "${originalText}" User said: "${transcript}" Duration: ${speakDuration?.toFixed(1) || '?'}s / ${expectedDuration?.toFixed(1) || '?'}s. Score 0-100: accuracy(word correctness), fluency(rhythm/pacing), completeness(coverage). JSON only: {"accuracy":N,"fluency":N,"completeness":N,"tip":"one brief Chinese tip"}`;
+
+    const admission = acquireAiWork(auth.code);
+    if (!admission.allowed) return admission.response;
+    releaseAiWork = admission.release;
 
     const content = await callMiniMax(
       [{ role: 'user', content: prompt }],
@@ -87,5 +85,7 @@ export async function POST(req: NextRequest) {
     const msg = e instanceof Error ? e.message : '评分失败';
     console.error('[shadow-speak/score]', msg);
     return NextResponse.json({ error: msg }, { status: 500 });
+  } finally {
+    releaseAiWork?.();
   }
 }

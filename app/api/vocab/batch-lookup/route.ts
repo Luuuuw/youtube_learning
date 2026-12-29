@@ -1,3 +1,4 @@
+import { acquireAiWork } from '@/lib/ai-request-limit';
 import { AI_MODELS } from '@/lib/ai-models';
 import { NextRequest, NextResponse } from 'next/server';
 import { getWordByName, addWord } from '@/lib/vocab-db';
@@ -17,16 +18,9 @@ interface WordResult {
  * Call AI to batch-translate words that are not found in any local source.
  * Returns a map of word -> parsed definition.
  */
-async function aiBatchLookup(words: string[]): Promise<Record<string, { phonetic?: string; definition: string; pos?: string }>> {
-  if (words.length === 0) return {};
+const BATCH_SIZE = 30;
 
-  const apiKey = process.env.MINIMAX_API_KEY;
-  if (!apiKey) {
-    console.warn('[batch-lookup] MINIMAX_API_KEY not configured, skipping AI lookup');
-    return {};
-  }
-
-  const BATCH_SIZE = 30;
+async function aiBatchLookup(words: string[], apiKey: string): Promise<Record<string, { phonetic?: string; definition: string; pos?: string }>> {
   const systemPrompt =
     '你是专业英汉词典。用户会给你一组英语单词编号列表。\n\n' +
     '【任务】为每个单词提供音标和中文释义。\n\n' +
@@ -53,6 +47,7 @@ async function aiBatchLookup(words: string[]): Promise<Record<string, { phonetic
     try {
       const response = await fetch(MINIMAX_API_URL, {
         method: 'POST',
+        signal: AbortSignal.timeout(30_000),
         headers: {
           Authorization: `Bearer ${apiKey}`,
           'Content-Type': 'application/json',
@@ -99,22 +94,22 @@ async function aiBatchLookup(words: string[]): Promise<Record<string, { phonetic
     return out;
   };
 
-  const batchResults = await Promise.all(batches.map(runBatch));
   const results: Record<string, AiEntry> = {};
-  for (const r of batchResults) {
-    Object.assign(results, r);
+  for (const batch of batches) {
+    Object.assign(results, await runBatch(batch));
   }
   return results;
 }
 
 export async function POST(req: NextRequest) {
   const auth = verifyAuth(req);
-  if (!auth.valid) return unauthorizedResponse();
+  if (!auth.valid || !auth.code) return unauthorizedResponse();
+  let releaseAiWork: (() => void) | undefined;
   try {
     const body = await req.json();
     const { words } = body as { words: string[] };
 
-    if (!Array.isArray(words) || words.length === 0) {
+    if (!Array.isArray(words) || words.length === 0 || words.some(word => typeof word !== 'string' || word.length > 100)) {
       return NextResponse.json({ error: '缺少 words 参数' }, { status: 400 });
     }
 
@@ -158,7 +153,15 @@ export async function POST(req: NextRequest) {
 
     // 4. AI batch lookup for remaining words
     if (needAiLookup.length > 0) {
-      const aiResults = await aiBatchLookup(needAiLookup);
+      const apiKey = process.env.MINIMAX_API_KEY;
+      let aiResults: Awaited<ReturnType<typeof aiBatchLookup>> = {};
+      if (apiKey) {
+        const batches = Math.ceil(needAiLookup.length / BATCH_SIZE);
+        const admission = acquireAiWork(auth.code, 'interactive', batches);
+        if (!admission.allowed) return admission.response;
+        releaseAiWork = admission.release;
+        aiResults = await aiBatchLookup(needAiLookup, apiKey);
+      }
 
       for (const word of needAiLookup) {
         const aiEntry = aiResults[word];
@@ -195,5 +198,7 @@ export async function POST(req: NextRequest) {
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : '未知错误';
     return NextResponse.json({ error: msg }, { status: 500 });
+  } finally {
+    releaseAiWork?.();
   }
 }

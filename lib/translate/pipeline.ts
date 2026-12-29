@@ -520,20 +520,12 @@ export async function translateVideoFromRawVtt(videoId: string): Promise<Subtitl
 
 // Fire-and-forget 后台翻译，避免阻塞页面渲染
 const inflightTranslations = new Set<string>();
-const TRANSLATE_TIMEOUT_MS = 5 * 60 * 1000; // 单个视频翻译上限 5 分钟
 
-export function triggerBackgroundTranslation(videoId: string): void {
+export async function triggerBackgroundTranslation(videoId: string): Promise<void> {
   if (inflightTranslations.has(videoId)) return;
   inflightTranslations.add(videoId);
 
-  const timeout = setTimeout(() => {
-    if (inflightTranslations.has(videoId)) {
-      inflightTranslations.delete(videoId);
-      console.warn(`[translate] ${videoId} 翻译超时 ${TRANSLATE_TIMEOUT_MS / 1000}s，已放弃`);
-    }
-  }, TRANSLATE_TIMEOUT_MS);
-
-  translateVideoFromRawVtt(videoId)
+  await translateVideoFromRawVtt(videoId)
     .then((result) => {
       if (result.length > 0) {
         try { saveZhSubtitles(videoId, result); } catch (e) { console.error('saveZhSubtitles failed:', e); }
@@ -545,7 +537,6 @@ export function triggerBackgroundTranslation(videoId: string): void {
       console.error(`[translate] ${videoId} 后台翻译失败:`, err?.message || err);
     })
     .finally(() => {
-      clearTimeout(timeout);
       inflightTranslations.delete(videoId);
     });
 }

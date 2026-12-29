@@ -368,6 +368,7 @@ export default function ShadowSpeak({
   const [loopPlaying, setLoopPlaying] = useState(false);
   const [aiScore, setAiScore] = useState<AiScore | null>(null);
   const [aiScoreLoading, setAiScoreLoading] = useState(false);
+  const [aiScoreError, setAiScoreError] = useState<string | null>(null);
 
   const recognitionRef = useRef<null | {
     lang: string;
@@ -475,6 +476,7 @@ export default function ShadowSpeak({
       setLoopPlaying(false);
       allAnalysisRef.current = {};
       setAiScore(null);
+      setAiScoreError(null);
       setAiScoreLoading(false);
     }
   }, [open]);
@@ -562,6 +564,7 @@ export default function ShadowSpeak({
     if (!speechSupported || recognitionRef.current) return;
     setMicError(null);
     setAiScore(null);
+    setAiScoreError(null);
     transcriptRef.current = '';
     setTranscript('');
     setResult(null);
@@ -650,6 +653,7 @@ export default function ShadowSpeak({
   const fetchAiScore = useCallback(async () => {
     if (!result || !currentSub || !transcript) return;
     setAiScoreLoading(true);
+    setAiScoreError(null);
     try {
       const token = localStorage.getItem('ve-session-token') || '';
       const speakDuration = speakStartRef.current > 0 ? (Date.now() - speakStartRef.current) / 1000 : undefined;
@@ -669,6 +673,8 @@ export default function ShadowSpeak({
       const data = await res.json();
       if (res.ok && data.score) {
         setAiScore(data.score);
+      } else if (res.status === 429 && typeof data.error === 'string') {
+        setAiScoreError(data.error);
       }
     } catch {}
     setAiScoreLoading(false);
@@ -685,6 +691,7 @@ export default function ShadowSpeak({
     setSelectedWordRange(null);
     setLoopPlaying(false);
     setAiScore(null);
+    setAiScoreError(null);
     setAiScoreLoading(false);
   }, [stopRecognition]);
 
@@ -709,6 +716,7 @@ export default function ShadowSpeak({
     setSelectedWordRange(null);
     setLoopPlaying(false);
     setAiScore(null);
+    setAiScoreError(null);
     setAiScoreLoading(false);
   }, []);
 
@@ -1003,6 +1011,7 @@ export default function ShadowSpeak({
                           AI 评分中...
                         </div>
                       )}
+                      {aiScoreError && <p role="status" className="text-sm text-muted-foreground">{aiScoreError}</p>}
                       {aiScore?.tip && (
                         <div className="p-3 rounded-xl bg-violet-500/5 border border-violet-500/15 text-sm">
                           <span className="text-violet-500 font-medium">AI 建议：</span>

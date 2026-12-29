@@ -1,3 +1,4 @@
+import { acquireAiWork } from '@/lib/ai-request-limit';
 import { verifyAdmin } from '@/lib/auth-middleware';
 import { AI_MODELS } from '@/lib/ai-models';
 import { NextRequest, NextResponse } from 'next/server';
@@ -475,20 +476,23 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ message: '所有视频已处理完毕', total: videoIds.length, processed: 0 });
     }
 
+    const admission = acquireAiWork(admin.code, 'maintenance');
+    if (!admission.allowed) return admission.response;
+
     const stepLabel = step === 'all' ? '全部处理' : step === 'tag' ? '标签分类' : step === 'translate' ? '字幕翻译' : step === 'quiz' ? '题库生成' : step === 'vocab' ? '单词分类' : step;
 
-    setProgress({
-      status: 'running',
-      total: toProcess.length,
-      current: 0,
-      currentVideoId: toProcess[0],
-      currentStep: stepLabel,
-      results: {},
-      logs: [`开始${stepLabel} ${toProcess.length} 个视频...`],
-      updatedAt: new Date().toISOString(),
-    });
+    void (async () => {
+      setProgress({
+        status: 'running',
+        total: toProcess.length,
+        current: 0,
+        currentVideoId: toProcess[0],
+        currentStep: stepLabel,
+        results: {},
+        logs: [`开始${stepLabel} ${toProcess.length} 个视频...`],
+        updatedAt: new Date().toISOString(),
+      });
 
-    (async () => {
       const allResults: Record<string, StepResult[]> = {};
       const logs: string[] = [`开始${stepLabel} ${toProcess.length} 个视频...`];
 
@@ -621,7 +625,16 @@ export async function POST(req: NextRequest) {
       });
 
       revalidatePath('/');
-    })();
+    })().catch((error: unknown) => {
+      const progress = getProgress();
+      const message = error instanceof Error ? error.message : '未知错误';
+      setProgress({
+        ...progress,
+        status: 'error',
+        logs: [...progress.logs, message],
+        updatedAt: new Date().toISOString(),
+      });
+    }).finally(admission.release);
 
     return NextResponse.json({ success: true, total: toProcess.length });
   } catch (e: unknown) {

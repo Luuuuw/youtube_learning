@@ -1,3 +1,4 @@
+import { acquireAiWork } from '@/lib/ai-request-limit';
 // POST /api/flashcards/generate
 //   admin-only. body: { videoId }
 //   调 generateFlashcards(videoId) 让 AI 跑三批（vocab/listening/sentence），
@@ -13,6 +14,7 @@ export async function POST(req: NextRequest) {
   if (!auth.valid) return auth.response;
 
   let body: { videoId?: string };
+  let releaseAiWork: (() => void) | undefined;
   try {
     body = await req.json();
   } catch {
@@ -28,6 +30,10 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    const admission = acquireAiWork(auth.code, 'maintenance');
+    if (!admission.allowed) return admission.response;
+    releaseAiWork = admission.release;
+
     const { cards, stats } = await generateFlashcards(videoId);
 
     // 自动审批入库
@@ -61,5 +67,7 @@ export async function POST(req: NextRequest) {
     const msg = e instanceof Error ? e.message : '生成失败';
     console.error('[flashcards/generate]', msg);
     return NextResponse.json({ error: msg }, { status: 500 });
+  } finally {
+    releaseAiWork?.();
   }
 }

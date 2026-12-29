@@ -1,3 +1,4 @@
+import { acquireAiWork } from '@/lib/ai-request-limit';
 import { AI_MODELS } from '@/lib/ai-models';
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAdmin } from '@/lib/auth-middleware';
@@ -36,6 +37,7 @@ export async function POST(req: NextRequest) {
   const admin = verifyAdmin(req);
   if (!admin.valid) return admin.response;
 
+  let releaseAiWork: (() => void) | undefined;
   try {
     const { videoId } = await req.json() as { videoId?: unknown };
 
@@ -160,6 +162,10 @@ ${subtitleText}
 
 请根据以上内容生成20-25道测试题，构成一个完整的题库。`;
 
+    const admission = acquireAiWork(admin.code, 'maintenance');
+    if (!admission.allowed) return admission.response;
+    releaseAiWork = admission.release;
+
     const content = await callMiniMax(
       [
         { role: 'system', content: systemPrompt },
@@ -251,5 +257,7 @@ ${subtitleText}
     const msg = e instanceof Error ? e.message : '生成失败';
     console.error('[quiz/generate]', msg);
     return NextResponse.json({ error: msg }, { status: 500 });
+  } finally {
+    releaseAiWork?.();
   }
 }

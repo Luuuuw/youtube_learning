@@ -1,3 +1,4 @@
+import { acquireAiWork } from '@/lib/ai-request-limit';
 import { NextRequest, NextResponse } from 'next/server';
 import { translateSubtitlesForVideo } from '@/lib/translate';
 import { parseVtt } from '@/lib/vtt-parser';
@@ -12,6 +13,7 @@ export async function POST(req: NextRequest) {
   const admin = verifyAdmin(req);
   if (!admin.valid) return admin.response;
 
+  let releaseAiWork: (() => void) | undefined;
   try {
     const { videoId } = await req.json() as { videoId?: unknown };
     if (typeof videoId !== 'string' || !VALID_VIDEO_ID.test(videoId)) {
@@ -30,6 +32,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ message: '中文字幕已存在', cached: true, zhSubtitles: cached });
     }
 
+    const admission = acquireAiWork(admin.code, 'maintenance');
+    if (!admission.allowed) return admission.response;
+    releaseAiWork = admission.release;
+
     const zhSubtitles = await translateSubtitlesForVideo(videoId, video.subtitles, { replaceInvalidCache: true });
     if (zhSubtitles.length === 0) {
       return NextResponse.json({ error: '翻译失败' }, { status: 500 });
@@ -43,6 +49,8 @@ export async function POST(req: NextRequest) {
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : '未知错误';
     return NextResponse.json({ error: msg }, { status: 500 });
+  } finally {
+    releaseAiWork?.();
   }
 }
 

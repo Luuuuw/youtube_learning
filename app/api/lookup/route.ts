@@ -1,6 +1,7 @@
+import { acquireAiWork } from '@/lib/ai-request-limit';
 import { AI_MODELS } from '@/lib/ai-models';
 import { NextRequest, NextResponse } from 'next/server';
-import authSessions from '@/lib/auth-sessions';
+import { verifyAuth, unauthorizedResponse } from '@/lib/auth-middleware';
 import { getLocalDictEntry } from '@/lib/local-dict';
 
 const MINIMAX_API_URL = AI_MODELS.minimax_chat.endpoint;
@@ -10,22 +11,11 @@ const dictCache = new Map<string, { definition: string; cachedAt: number }>();
 const DICT_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const DICT_CACHE_MAX = 5000;
 
-function verifyAuth(req: NextRequest): boolean {
-  const authHeader = req.headers.get('authorization');
-  if (!authHeader) return false;
-  const token = authHeader.replace('Bearer ', '');
-  const session = authSessions.get(token);
-  if (!session) return false;
-  const age = Date.now() - session.createdAt;
-  if (age > 7 * 24 * 60 * 60 * 1000) return false;
-  return true;
-}
-
 export async function POST(req: NextRequest) {
-  if (!verifyAuth(req)) {
-    return NextResponse.json({ error: '请先登录' }, { status: 401 });
-  }
+  const auth = verifyAuth(req);
+  if (!auth.valid || !auth.code) return unauthorizedResponse();
 
+  let releaseAiWork: (() => void) | undefined;
   try {
     const body = await req.json();
     const { word, promptType = 'dictionary' } = body;
@@ -173,8 +163,13 @@ export async function POST(req: NextRequest) {
         : `单词: ${word}`;
     }
 
+    const admission = acquireAiWork(auth.code);
+    if (!admission.allowed) return admission.response;
+    releaseAiWork = admission.release;
+
     const response = await fetch(MINIMAX_API_URL, {
       method: 'POST',
+      signal: AbortSignal.timeout(30_000),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         'Content-Type': 'application/json',
@@ -211,5 +206,7 @@ export async function POST(req: NextRequest) {
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : '未知错误';
     return NextResponse.json({ error: msg }, { status: 500 });
+  } finally {
+    releaseAiWork?.();
   }
 }
