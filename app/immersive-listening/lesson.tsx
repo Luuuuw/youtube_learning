@@ -4,32 +4,20 @@ import Link from 'next/link';
 import { ArrowLeft, ArrowRight, Pause, Play, RotateCcw } from 'lucide-react';
 import type { CSSProperties } from 'react';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { episode, type Clip } from './episode';
+import type { Clip, ListeningEpisode } from './episode';
+import type { Judgment, ListeningLesson } from './lessons';
 import styles from './lesson.module.css';
 
 type Stage = 'first' | 'clue' | 'reveal' | 'repeat' | 'transfer' | 'result';
 type Answers = { first: string; repeat: string; transfer: string };
-type Judgment = 'already' | 'after';
 type Session = { stage: Stage; answers: Answers; firstJudgment?: Judgment; revisedJudgment?: Judgment; transferJudgment?: Judgment };
 const stages: Stage[] = ['first', 'clue', 'reveal', 'repeat', 'transfer', 'result'];
 const empty: Session = { stage: 'first', answers: { first: '', repeat: '', transfer: '' } };
-const titles: Record<Stage, string> = {
-  first: '她错过了什么信号？',
-  clue: '她错过了什么信号？',
-  reveal: '为什么小路上一个人都没有？',
+const titles: Pick<Record<Stage, string>, 'repeat' | 'transfer' | 'result'> = {
   repeat: '再听一遍原来的片段',
   transfer: '换一个场景，听她怎么说',
   result: '现在，你听到了什么？',
 };
-
-const arcs = [
-  { label: '走上步道', steps: ['first'] },
-  { label: '发现线索', steps: ['clue'] },
-  { label: '回到原声', steps: ['reveal', 'repeat'] },
-  { label: '换个场景', steps: ['transfer', 'result'] },
-];
-
-const trailChoices = { already: '她当时就发现了', after: '她后来才意识到' };
 
 const colors = ['#ead4a6', '#94a99b', '#c9aed4', '#e6ac92', '#f2e7ce'];
 
@@ -82,7 +70,6 @@ function ListeningDecision({ legend, options, selected, onSelect, celebrate, evi
 }
 
 type Slice = { start: number; end: number; index?: number };
-const focusSlice = { start: episode.clips.focus.startTime, end: episode.clips.focus.endTime };
 type Player = { playSlice: (slice: Slice) => void };
 
 function Waveform({ peaks, progress }: { peaks: number[]; progress: number }) {
@@ -138,20 +125,21 @@ function Waveform({ peaks, progress }: { peaks: number[]; progress: number }) {
 
 const StagePlayer = forwardRef<Player, {
   clip: Clip;
+  source: ListeningEpisode['media']['trail'];
   normalOnly: boolean;
   minimal: boolean;
   compact: boolean;
   initialSlice?: Slice;
   onTime: (value: number) => void;
   onComplete: (sliceIndex?: number) => void;
-}>(function StagePlayer({ clip, normalOnly, minimal, compact, initialSlice, onTime, onComplete }, handle) {
+}>(function StagePlayer({ clip, source, normalOnly, minimal, compact, initialSlice, onTime, onComplete }, handle) {
   const ref = useRef<HTMLVideoElement>(null);
   const started = useRef(false);
   const selection = useRef<Slice | null>(initialSlice ?? null);
   const [speed, setSpeed] = useState<0.75 | 1>(1);
   const [phase, setPhase] = useState<'idle' | 'loading' | 'playing' | 'error'>('idle');
   const [time, setTime] = useState(initialSlice?.start ?? clip.startTime);
-  const media = clip.videoId === episode.clips.transfer.videoId ? episode.media.kitchen : episode.media.trail;
+  const media = source;
   const offset = media.origin;
   const progress = Math.min(1, Math.max(0, (time - clip.startTime) / (clip.endTime - clip.startTime)));
 
@@ -275,7 +263,15 @@ const StagePlayer = forwardRef<Player, {
   );
 });
 
-export default function ImmersiveLesson({ account }: { account: string }) {
+export default function ImmersiveLesson({ account, lesson }: { account: string; lesson: ListeningLesson }) {
+  const { episode } = lesson;
+  const focusSlice = { start: episode.clips.focus.startTime, end: episode.clips.focus.endTime };
+  const arcs = [
+    { label: lesson.openingScene, steps: ['first'] },
+    { label: '发现线索', steps: ['clue'] },
+    { label: '回到原声', steps: ['reveal', 'repeat'] },
+    { label: '换个场景', steps: ['transfer', 'result'] },
+  ];
   const storageKey = 've-immersive:' + account + ':' + episode.id;
   const [session, setSession] = useState<Session>(empty);
   const [ready, setReady] = useState(false);
@@ -292,6 +288,7 @@ export default function ImmersiveLesson({ account }: { account: string }) {
   const notes = useRef<HTMLTextAreaElement>(null);
   const stage = session.stage;
   const activeArc = arcs.findIndex(arc => arc.steps.includes(stage));
+  const title = stage === 'first' || stage === 'clue' ? episode.hook : stage === 'reveal' ? lesson.revealTitle : titles[stage];
   const transferSelection = transferJudgment ?? session.transferJudgment ?? null;
   const finishPlayback = useCallback(() => setHeard(true), []);
   const media = stage === 'first' || stage === 'repeat' ? episode.clips.opening
@@ -376,7 +373,7 @@ export default function ImmersiveLesson({ account }: { account: string }) {
     <main className="min-h-[100svh] bg-[#171c18] text-[#f2ede2]">
       <div className="mx-auto max-w-[830px] px-5 pb-10 pt-5 sm:px-9 sm:pt-8">
         <div className="flex items-center justify-between gap-4">
-          <Link href="/practice" className="inline-flex items-center gap-1.5 text-sm text-[#c6c9b9] hover:text-white"><ArrowLeft size={15} />返回专项练习</Link>
+          <Link href="/immersive-listening" className="inline-flex items-center gap-1.5 text-sm text-[#c6c9b9] hover:text-white"><ArrowLeft size={15} />返回沉浸听力</Link>
           {stage !== 'first' && <span className="text-xs text-[#c6c9b9]">沉浸听力</span>}
         </div>
 
@@ -388,11 +385,11 @@ export default function ImmersiveLesson({ account }: { account: string }) {
         </ol>}
 
         <header key={'heading-' + stage} className={styles.arrive + (stage === 'clue' ? ' mb-2 mt-4 sm:mt-5' : ' mb-4 mt-6 sm:mb-6 sm:mt-7')}>
-          {stage === 'transfer' && <p className="mb-2 text-sm text-[#e2bd77]">纽约 · 厨房</p>}
-          <h1 ref={heading} tabIndex={-1} className={stage === 'clue' ? "text-sm text-[#c7cbbb] outline-none" : "text-balance font-serif text-3xl leading-tight outline-none sm:text-5xl"}>{titles[stage]}</h1>
+          {stage === 'transfer' && <p className="mb-2 text-sm text-[#e2bd77]">{lesson.transferScene}</p>}
+          <h1 ref={heading} tabIndex={-1} className={stage === 'clue' ? "text-sm text-[#c7cbbb] outline-none" : "text-balance font-serif text-3xl leading-tight outline-none sm:text-5xl"}>{title}</h1>
         </header>
 
-        {media && <StagePlayer key={stage} ref={player} clip={media} normalOnly={stage === 'repeat'} minimal={stage === 'first' || stage === 'repeat'} compact={stage === 'clue'} initialSlice={stage === 'clue' ? focusSlice : undefined} onTime={setClock} onComplete={finishPlayback} />}
+        {media && <StagePlayer key={stage} ref={player} clip={media} source={stage === 'transfer' ? episode.media.kitchen : episode.media.trail} normalOnly={stage === 'repeat'} minimal={stage === 'first' || stage === 'repeat'} compact={stage === 'clue'} initialSlice={stage === 'clue' ? focusSlice : undefined} onTime={setClock} onComplete={finishPlayback} />}
 
         <div key={'interaction-' + stage} className={styles.arrive + " mt-4 sm:mt-5"}>
           {responseStage && (
@@ -431,10 +428,10 @@ export default function ImmersiveLesson({ account }: { account: string }) {
 
           {stage === 'first' && heard && (
             <fieldset className={styles.feedback + ' mt-5'}>
-              <legend className="text-sm text-[#e9e4d6]">她当时就察觉不对劲了吗？</legend>
+              <legend className="text-sm text-[#e9e4d6]">{lesson.openingQuestion}</legend>
               <div className="mt-2 flex flex-wrap gap-2">
                 {(['already', 'after'] as const).map(value => (
-                  <button key={value} type="button" onClick={() => go('clue', value)} className="min-h-11 rounded-sm border border-white/20 px-3 text-sm hover:border-[#e2bd77] hover:text-[#ffdc98]">{trailChoices[value]}</button>
+                  <button key={value} type="button" onClick={() => go('clue', value)} className="min-h-11 rounded-sm border border-white/20 px-3 text-sm hover:border-[#e2bd77] hover:text-[#ffdc98]">{lesson.openingChoices[value]}</button>
                 ))}
               </div>
             </fieldset>
@@ -444,8 +441,8 @@ export default function ImmersiveLesson({ account }: { account: string }) {
             <div className="space-y-4">
               <p lang="en" className="font-serif text-3xl leading-tight sm:text-5xl">
                 {episode.wordTimestamps.map((word, i) => (
-                  <span key={word.text} className={(clock >= word.at && clock < (episode.wordTimestamps[i + 1]?.at ?? episode.clips.focus.endTime) ? 'text-[#ffdc98]' : 'text-[#f2ede2]') + (word.text === 'have' ? ' border-b border-[#e2bd77]' : '')}>
-                    {i > 0 ? ' ' : ''}{word.text === 'have' && !clueOpen ? '···' : word.text}
+                  <span key={word.text} className={(clock >= word.at && clock < (episode.wordTimestamps[i + 1]?.at ?? episode.clips.focus.endTime) ? 'text-[#ffdc98]' : 'text-[#f2ede2]') + (word.text === lesson.clueWord ? ' border-b border-[#e2bd77]' : '')}>
+                    {i > 0 ? ' ' : ''}{word.text === lesson.clueWord && !clueOpen ? '···' : word.text}
                   </span>
                 ))}
               </p>
@@ -463,15 +460,15 @@ export default function ImmersiveLesson({ account }: { account: string }) {
                       ))}
                     </div>
                   </div>
-                  {session.firstJudgment && <p className="text-sm text-[#c7cbbb]">刚才你选了「{trailChoices[session.firstJudgment]}」。</p>}
+                  {session.firstJudgment && <p className="text-sm text-[#c7cbbb]">刚才你选了「{lesson.openingChoices[session.firstJudgment]}」。</p>}
                   <ListeningDecision
                     legend="现在你怎么判断？"
-                    options={trailChoices}
+                    options={lesson.openingChoices}
                     selected={session.revisedJudgment ?? null}
                     onSelect={value => choose(value, judgment => setSession(current => ({ ...current, revisedJudgment: judgment })))}
                     celebrate={spark}
-                    correction="再听听 should have 落在什么地方。"
-                    evidence={<p className="mt-1">路上没人，就是她当时没留意的信号。<span lang="en" className="text-[#f0cf93]"> I should have caught on to</span> 是她回头才明白。</p>}
+                    correction={lesson.clueCorrection}
+                    evidence={<p className="mt-1"><span lang="en" className="text-[#f0cf93]">{lesson.clueQuote}</span><br />{lesson.clueEvidence}</p>}
                   />
                 </>
               )}
@@ -480,7 +477,7 @@ export default function ImmersiveLesson({ account }: { account: string }) {
 
           {stage === 'reveal' && (heard
             ? <div className={styles.feedback + ' space-y-2'}>
-                <p className="leading-relaxed text-[#eee7d8]">她以为是天气或时间的缘故。听到 <span lang="en" className="text-[#ffdc98]">the alternate route</span> 才知道，她从另一端走上了更难的路线。</p>
+                <p className="leading-relaxed text-[#eee7d8]"><span lang="en" className="text-[#ffdc98]">{lesson.revealQuote}</span><br />{lesson.revealEvidence}</p>
                 {session.answers.first && <p className="break-words text-sm text-[#c7cbbb]">第一次你记的是「{session.answers.first}」。复听时回到你标出的那一处。</p>}
               </div>
             : null)}
@@ -488,16 +485,16 @@ export default function ImmersiveLesson({ account }: { account: string }) {
           {stage === 'transfer' && heard && (
             <div className="mt-5">
               <ListeningDecision
-                legend="她已经换了面，还是尝过后才觉得该换？"
-                options={{ already: '她已经换了', after: '她后来才觉得该换' }}
+                legend={lesson.transferQuestion}
+                options={lesson.transferChoices}
                 selected={transferSelection}
                 onSelect={value => {
                   setSession(current => current.transferJudgment ? current : { ...current, transferJudgment: value, answers: { ...current.answers, transfer: draft } });
                   choose(value, setTransferJudgment);
                 }}
                 celebrate={spark}
-                correction="注意她是在评价刚才做过的选择。"
-                evidence={<p className="mt-1"><span lang="en" className="text-[#f0cf93]">I should have used different noodles.</span> 她说的是现在回想起来，当初该用另一种面。</p>}
+                correction={lesson.transferCorrection}
+                evidence={<p className="mt-1"><span lang="en" className="text-[#f0cf93]">{episode.transferTranscript}</span><br />{lesson.transferEvidence}</p>}
               />
             </div>
           )}
@@ -505,17 +502,17 @@ export default function ImmersiveLesson({ account }: { account: string }) {
           {stage === 'result' && (
             <div className="space-y-6 text-[#eee7d8]">
               {session.firstJudgment && session.revisedJudgment && (
-                <section aria-label="步道判断" className="grid gap-4 border-y border-white/15 py-4 sm:grid-cols-2">
-                  <div><h2 className="text-xs text-[#c7cbbb]">第一次判断</h2><p className="mt-1 text-lg">{trailChoices[session.firstJudgment]}</p></div>
-                  <div><h2 className="text-xs text-[#c7cbbb]">听完线索</h2><p className={'mt-1 text-lg ' + (session.firstJudgment !== session.revisedJudgment ? 'text-[#e2bd77]' : '')}>{trailChoices[session.revisedJudgment]}</p></div>
+                <section aria-label="情境判断" className="grid gap-4 border-y border-white/15 py-4 sm:grid-cols-2">
+                  <div><h2 className="text-xs text-[#c7cbbb]">第一次判断</h2><p className="mt-1 text-lg">{lesson.openingChoices[session.firstJudgment]}</p></div>
+                  <div><h2 className="text-xs text-[#c7cbbb]">听完线索</h2><p className={'mt-1 text-lg ' + (session.firstJudgment !== session.revisedJudgment ? 'text-[#e2bd77]' : '')}>{lesson.openingChoices[session.revisedJudgment]}</p></div>
                 </section>
               )}
               <div className="grid gap-4 sm:grid-cols-2">
                 <div><h2 className="text-sm text-[#e2bd77]">第一次</h2><p className="mt-2 whitespace-pre-wrap break-words">{session.answers.first || '（留空）'}</p></div>
                 <div><h2 className="text-sm text-[#e2bd77]">无提示复听</h2><p className="mt-2 whitespace-pre-wrap break-words">{session.answers.repeat || '（留空）'}</p></div>
               </div>
-              <div><h2 className="text-sm text-[#e2bd77]">步道原话</h2><p lang="en" className="mt-2 font-serif text-xl leading-relaxed">{episode.openingTranscript}</p></div>
-              <div><h2 className="text-sm text-[#e2bd77]">新场景首答</h2>{session.transferJudgment && <p className="mt-2 text-sm text-[#c7cbbb]">你的判断：{session.transferJudgment === 'after' ? '她后来才觉得该换' : '她已经换了'}</p>}<p className="mt-2 whitespace-pre-wrap break-words">{session.answers.transfer || '（留空）'}</p><p lang="en" className="mt-2 font-serif text-xl">{episode.transferTranscript}</p><p className="mt-2 text-sm text-[#c7cbbb]">她尝过之后觉得当初应该用另一种面。</p></div>
+              <div><h2 className="text-sm text-[#e2bd77]">首段原声</h2><p lang="en" className="mt-2 font-serif text-xl leading-relaxed">{episode.openingTranscript}</p></div>
+              <div><h2 className="text-sm text-[#e2bd77]">新场景首答</h2>{session.transferJudgment && <p className="mt-2 text-sm text-[#c7cbbb]">你的判断：{lesson.transferChoices[session.transferJudgment]}</p>}<p className="mt-2 whitespace-pre-wrap break-words">{session.answers.transfer || '（留空）'}</p><p lang="en" className="mt-2 font-serif text-xl">{episode.transferTranscript}</p><p className="mt-2 text-sm text-[#c7cbbb]">{lesson.transferEvidence}</p></div>
               <button type="button" onClick={restart} className="min-h-11 rounded-sm border border-white/25 px-4 hover:bg-white/10">重新体验</button>
             </div>
           )}

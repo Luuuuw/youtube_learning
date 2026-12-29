@@ -349,3 +349,5 @@ export const episode = {
   }
 } satisfies Record<string, Clip>,
 };
+
+export type ListeningEpisode = typeof episode;
