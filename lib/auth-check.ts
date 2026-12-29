@@ -1,5 +1,5 @@
 import { cookies } from 'next/headers';
-import { AuthService } from '@/lib/auth-service';
+import { LEGACY_COOKIE, SESSION_COOKIE, validateCookieSession, validateLegacySession } from '@/lib/session-cookie';
 
 export interface AuthResult {
   authenticated: boolean;
@@ -9,18 +9,12 @@ export interface AuthResult {
 
 export async function checkPageAuth(): Promise<AuthResult> {
   const cookieStore = await cookies();
-  const token = cookieStore.get('ve-session-token')?.value;
+  const token = cookieStore.get(SESSION_COOKIE)?.value;
+  // Keep an existing page open while its client exchanges the legacy cookie.
+  // Ordinary API authorization remains HttpOnly-only.
+  const legacy = cookieStore.get(LEGACY_COOKIE)?.value;
+  const session = (token ? validateCookieSession(token) : null) ?? (legacy ? validateLegacySession(legacy) : null);
+  if (!session) return { authenticated: false };
 
-  if (!token) return { authenticated: false };
-
-  const result = AuthService.validateSession(token);
-
-  if (!result.valid) {
-    if (result.shouldDelete) {
-      AuthService.cleanupInvalidSession(token);
-    }
-    return { authenticated: false };
-  }
-
-  return { authenticated: true, username: result.session!.code, role: result.session!.role };
+  return { authenticated: true, username: session.code, role: session.role };
 }

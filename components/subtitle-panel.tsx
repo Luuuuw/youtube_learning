@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import React, {
   memo,
   useCallback,
@@ -416,15 +417,12 @@ export default function SubtitlePanel({
               }
             }}
             onAddVocab={async (word) => {
-              const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : null;
-              if (!token) return;
               const context = subtitles.find(s => s.text.toLowerCase().includes(word))?.text || '';
               const timestamp = subtitles.find(s => s.text.toLowerCase().includes(word))?.startTime || 0;
-              await fetch('/api/vocab', {
+              await authFetch('/api/vocab', {
                 method: 'POST',
                 headers: {
                   'Content-Type': 'application/json',
-                  Authorization: `Bearer ${token}`,
                 },
                 body: JSON.stringify({ word, context, videoId, videoTitle, timestamp }),
               });

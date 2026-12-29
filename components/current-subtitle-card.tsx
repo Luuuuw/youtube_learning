@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import { Repeat, Turtle, RotateCcw, X, BookOpen, PlusCircle, Ear, Quote, Loader2, Check } from 'lucide-react';
@@ -82,10 +83,7 @@ export default function CurrentSubtitleCard({
     let cancelled = false;
     async function load() {
       try {
-        const token = localStorage.getItem('ve-session-token');
-        const res = await fetch(`/api/flashcards?videoId=${videoId}&dimension=vocab`, {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
+        const res = await authFetch(`/api/flashcards?videoId=${videoId}&dimension=vocab`);
         if (!res.ok) return;
         const data = await res.json();
         if (cancelled) return;
@@ -236,18 +234,11 @@ export default function CurrentSubtitleCard({
 
   // ---- Manual add handlers ----
 
-  function getAuthHeaders() {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-    return {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    };
-  }
 
   async function callAddApi(body: Record<string, unknown>) {
-    const res = await fetch('/api/flashcards/add', {
+    const res = await authFetch('/api/flashcards/add', {
       method: 'POST',
-      headers: getAuthHeaders(),
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
     const data = await res.json();
@@ -271,9 +262,9 @@ export default function CurrentSubtitleCard({
     if (!vocabWord.trim()) return;
     setVocabLookingUp(true);
     try {
-      const res = await fetch('/api/lookup', {
+      const res = await authFetch('/api/lookup', {
         method: 'POST',
-        headers: getAuthHeaders(),
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ word: vocabWord.trim(), promptType: 'dictionary' }),
       });
       const data = await res.json();

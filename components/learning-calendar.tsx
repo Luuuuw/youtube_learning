@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 
@@ -15,10 +16,7 @@ export default function LearningCalendar({ userCode, role }: LearningCalendarPro
   const fetchCalendar = useCallback(async () => {
     if (!userCode || role === 'admin') return;
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
-      const res = await fetch('/api/activity/calendar', {
-        headers: token ? { Authorization: `Bearer ${token}` } as Record<string, string> : {},
-      });
+      const res = await authFetch('/api/activity/calendar');
       if (res.ok) {
         const data: { date: string; videoIds: string[] }[] = await res.json();
         const map: Record<string, number> = {};

@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useState, useEffect } from 'react';
 import { Brain, BookOpen, TrendingUp, Award, Calendar } from 'lucide-react';
 import {
@@ -34,12 +35,10 @@ export default function VocabStats() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
     Promise.all([
-      fetch('/api/vocab?type=stats', { headers }).then(r => r.json()),
-      fetch('/api/vocab?type=weekly', { headers }).then(r => r.json()),
-      fetch('/api/vocab?type=curve&days=30', { headers }).then(r => r.json()),
+      authFetch('/api/vocab?type=stats').then(r => r.json()),
+      authFetch('/api/vocab?type=weekly').then(r => r.json()),
+      authFetch('/api/vocab?type=curve&days=30').then(r => r.json()),
     ])
       .then(([s, w, c]) => {
         setStats(s);

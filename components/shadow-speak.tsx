@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import {
   X, Mic, MicOff, RotateCcw, ChevronRight, ChevronLeft,
@@ -655,13 +656,11 @@ export default function ShadowSpeak({
     setAiScoreLoading(true);
     setAiScoreError(null);
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
       const speakDuration = speakStartRef.current > 0 ? (Date.now() - speakStartRef.current) / 1000 : undefined;
-      const res = await fetch('/api/shadow-speak/score', {
+      const res = await authFetch('/api/shadow-speak/score', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
           originalText: currentSub.text,

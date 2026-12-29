@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import * as d3 from 'd3';
 import {
@@ -459,12 +460,10 @@ export default function VocabMindMap({ items }: { items: MindMapItem[] }) {
     setClassifying(true);
     try {
       const wordList = items.map(v => v.word);
-      const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-      const res = await fetch('/api/lookup', {
+      const res = await authFetch('/api/lookup', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({ word: JSON.stringify(wordList), promptType: 'vocab-classify' }),
       });
@@ -501,12 +500,10 @@ export default function VocabMindMap({ items }: { items: MindMapItem[] }) {
         wordList = items.map(v => v.word);
       }
 
-      const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-      const res = await fetch('/api/lookup', {
+      const res = await authFetch('/api/lookup', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({ word: JSON.stringify(wordList), promptType: 'semantic-links' }),
       });

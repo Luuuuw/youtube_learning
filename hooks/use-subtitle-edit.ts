@@ -1,3 +1,4 @@
+import { authFetch } from '@/lib/auth-fetch';
 import { useState, useCallback } from 'react';
 import { Subtitle } from '@/lib/vtt-parser';
 
@@ -46,12 +47,10 @@ export function useSubtitleEdit(
         text: (editMap.get(s.id) ?? subtitleZhMap.get(s.id) ?? '').trim(),
       }));
 
-      const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-      const response = await fetch('/api/save-subtitles', {
+      const response = await authFetch('/api/save-subtitles', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
           videoId,

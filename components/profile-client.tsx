@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
@@ -53,10 +54,7 @@ export default function ProfileClient() {
     setLoading(true);
     setError('');
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-      const res = await fetch('/api/user/profile', {
-        headers: token ? { Authorization: `Bearer ${token}` } as Record<string, string> : {},
-      });
+      const res = await authFetch('/api/user/profile');
       if (!res.ok) {
         throw new Error('获取数据失败');
       }

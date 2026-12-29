@@ -1,3 +1,4 @@
+import { authFetch } from '@/lib/auth-fetch';
 import { useState, useCallback, useRef } from 'react';
 import { lookupWord, VocabBankEntry } from '@/lib/dictionary';
 
@@ -79,10 +80,7 @@ export function useSubtitleTooltip(videoId?: string, videoTitle?: string) {
         }
       });
 
-    const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-    fetch(`/api/vocab?check=${encodeURIComponent(cleanWord)}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } as Record<string, string> : {},
-    })
+    authFetch(`/api/vocab?check=${encodeURIComponent(cleanWord)}`)
       .then(r => r.json())
       .then(data => {
         if (currentTooltipWordRef.current === word) {
@@ -117,12 +115,10 @@ export function useSubtitleTooltip(videoId?: string, videoTitle?: string) {
     const cleanWord = tooltipState.word.replace(/[.,!?;:'"()\[\]{}]/g, '').toLowerCase();
 
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-      const res = await fetch('/api/vocab', {
+      const res = await authFetch('/api/vocab', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
           word: cleanWord,

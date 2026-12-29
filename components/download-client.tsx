@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { Upload, Play, Loader2, CheckCircle, XCircle, FileText, Trash2, Home } from 'lucide-react';
@@ -92,12 +93,10 @@ export default function DownloadClient() {
     if (urls.length === 0) return;
     setIsDownloading(true);
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-      const res = await fetch('/api/batch-download', {
+      const res = await authFetch('/api/batch-download', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({ urls }),
       });
@@ -118,10 +117,7 @@ export default function DownloadClient() {
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = setInterval(async () => {
       try {
-        const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-        const res = await fetch('/api/download-progress', {
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        });
+        const res = await authFetch('/api/download-progress');
         if (!res.ok) return; // 401/403 等错误直接跳过本次轮询
         const data = await res.json();
         // 防御：API 返回错误对象时不要污染 progress 状态

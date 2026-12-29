@@ -31,12 +31,12 @@ describe('checkPageAuth', () => {
 
   it('有效 token 返回认证成功', async () => {
     vi.mocked(cookies).mockResolvedValue({
-      get: (name: string) => name === 've-session-token' ? { value: 'valid_token' } : undefined,
+      get: (name: string) => name === 've-session' ? { value: 'valid_token' } : undefined,
     } as any);
 
     vi.mocked(AuthService.validateSession).mockReturnValue({
       valid: true,
-      session: { createdAt: Date.now(), code: 'user1', role: 'admin' },
+      session: { cookieAuth: true, createdAt: Date.now(), code: 'user1', role: 'admin' },
       shouldDelete: false,
     });
 
@@ -48,7 +48,7 @@ describe('checkPageAuth', () => {
 
   it('过期 token 返回未认证并清理', async () => {
     vi.mocked(cookies).mockResolvedValue({
-      get: (name: string) => name === 've-session-token' ? { value: 'expired_token' } : undefined,
+      get: (name: string) => name === 've-session' ? { value: 'expired_token' } : undefined,
     } as any);
 
     vi.mocked(AuthService.validateSession).mockReturnValue({

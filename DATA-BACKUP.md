@@ -26,9 +26,9 @@ $env:ADMIN_PASS='你的管理员密码'
 node scripts/backup-user-data.mjs
 ```
 
-- 脚本自动登录拿 token → 调 `/api/admin/backup` → 存到本地 `backups/<时间戳>/`。
-- 也可直接给 token 跳过登录：`$env:ADMIN_TOKEN='...'`。
-- 只读，不写线上任何数据。
+- 脚本登录后使用服务端签发的 Cookie 调用备份接口，保存到 `backups/<时间戳>/`，再退出本次登录。
+- 定时任务使用 `ADMIN_USER` 和 `ADMIN_PASS`。若已配置 `ADMIN_TOKEN`，它仅接受尚未过期的新版 `ve-session` Cookie 值。
+- 备份不包含在线会话文件。恢复到新环境后需要重新登录。
 
 ## 恢复（重新上传）
 

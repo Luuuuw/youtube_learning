@@ -1,3 +1,4 @@
+import { authFetch } from '@/lib/auth-fetch';
 import { getLocalDictEntry, hasLocalDictEntry } from './local-dict';
 
 export interface VocabBankEntry {
@@ -75,10 +76,7 @@ function cleanWord(word: string): string {
 
 async function lookupVocabBank(word: string): Promise<VocabBankEntry | null> {
   try {
-    const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-    const res = await fetch(`/api/vocab/lookup?word=${encodeURIComponent(word)}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-    });
+    const res = await authFetch(`/api/vocab/lookup?word=${encodeURIComponent(word)}`);
     if (!res.ok) return null;
     const data = await res.json();
     if (data.found && data.word) {
@@ -140,12 +138,10 @@ export async function lookupWord(word: string, context?: string): Promise<Lookup
     return result;
   }
 
-  const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-  const res = await fetch('/api/lookup', {
+  const res = await authFetch('/api/lookup', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify({ word: cleaned, promptType: 'dictionary', context: context || '' }),
   });

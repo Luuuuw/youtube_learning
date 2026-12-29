@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useState, useEffect, useCallback } from 'react';
 import { UserPlus, KeyRound, Trash2, Loader2, Copy, Check, Users, FileText, X, Shield, ShieldOff, Monitor, Search, ListPlus, ScrollText, LogIn } from 'lucide-react';
 import { AUTH_CONSTANTS } from '@/lib/auth-constants';
@@ -78,19 +79,11 @@ export default function AdminUserPanel({ open, onClose }: { open: boolean; onClo
     setLoading(true);
     setErrorMsg('');
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
-      if (!token) {
-        setErrorMsg('未登录，请先登录管理员账号');
-        setLoading(false);
-        return;
-      }
       const currentTab = t || tab;
       const params = new URLSearchParams();
       if (searchQuery && currentTab === 'users') params.set('search', searchQuery);
       if (currentTab === 'audit' || currentTab === 'logins' || currentTab === 'sessions') params.set('tab', currentTab);
-      const res = await fetch(`/api/admin/users?${params}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await authFetch(`/api/admin/users?${params}`);
       if (res.ok) {
         const data = await res.json();
         if (currentTab === 'audit') {
@@ -131,10 +124,9 @@ export default function AdminUserPanel({ open, onClose }: { open: boolean; onClo
     if (!newUsername.trim()) return;
     setCreating(true);
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
-      const res = await fetch('/api/admin/users', {
+      const res = await authFetch('/api/admin/users', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: newUsername.trim(), role: newRole }),
       });
       const data = await res.json();
@@ -156,10 +148,9 @@ export default function AdminUserPanel({ open, onClose }: { open: boolean; onClo
     if (usernames.length === 0) return;
     setCreating(true);
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
-      const res = await fetch('/api/admin/users', {
+      const res = await authFetch('/api/admin/users', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ batch: true, usernames, role: newRole }),
       });
       const data = await res.json();
@@ -179,10 +170,9 @@ export default function AdminUserPanel({ open, onClose }: { open: boolean; onClo
   const handleReset = async (username: string) => {
     if (!confirm(`确定重置 ${username} 的密码？`)) return;
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
-      const res = await fetch('/api/admin/users', {
+      const res = await authFetch('/api/admin/users', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username }),
       });
       const data = await res.json();
@@ -200,10 +190,9 @@ export default function AdminUserPanel({ open, onClose }: { open: boolean; onClo
   const handleDelete = async (username: string) => {
     if (!confirm(`确定删除用户 ${username}？此操作不可恢复。`)) return;
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
-      const res = await fetch('/api/admin/users', {
+      const res = await authFetch('/api/admin/users', {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username }),
       });
       const data = await res.json();
@@ -220,10 +209,9 @@ export default function AdminUserPanel({ open, onClose }: { open: boolean; onClo
   const handleRoleChange = async (username: string, newRole: 'admin' | 'guest') => {
     if (!confirm(`确定将 ${username} 的角色改为 ${newRole === 'admin' ? '管理员' : '普通用户'}？`)) return;
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
-      const res = await fetch('/api/admin/users', {
+      const res = await authFetch('/api/admin/users', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'changeRole', username, newRole }),
       });
       const data = await res.json();
@@ -239,10 +227,9 @@ export default function AdminUserPanel({ open, onClose }: { open: boolean; onClo
 
   const handleToggleDisabled = async (username: string) => {
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
-      const res = await fetch('/api/admin/users', {
+      const res = await authFetch('/api/admin/users', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'toggleDisabled', username }),
       });
       const data = await res.json();
@@ -258,10 +245,9 @@ export default function AdminUserPanel({ open, onClose }: { open: boolean; onClo
 
   const handleKickSession = async (sessionId: string) => {
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
-      const res = await fetch('/api/admin/users', {
+      const res = await authFetch('/api/admin/users', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'kickSession', sessionId }),
       });
       const data = await res.json();

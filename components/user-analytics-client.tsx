@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -60,11 +61,6 @@ interface UserDetail {
 
 type SortKey = 'username' | 'vocabTotal' | 'reviewsLast30d' | 'videosLast7d' | 'lastLogin' | 'createdAt';
 
-function getAuthHeaders(): Record<string, string> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
 export default function UserAnalyticsClient() {
   const [data, setData] = useState<Analytics | null>(null);
   const [loading, setLoading] = useState(true);
@@ -81,7 +77,7 @@ export default function UserAnalyticsClient() {
   const [detailLoading, setDetailLoading] = useState(false);
 
   useEffect(() => {
-    fetch('/api/admin/user-analytics', { headers: getAuthHeaders() })
+    authFetch('/api/admin/user-analytics')
       .then(async r => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();
@@ -95,7 +91,7 @@ export default function UserAnalyticsClient() {
     setDetailUser(username);
     setDetail(null);
     setDetailLoading(true);
-    fetch(`/api/admin/user-analytics?user=${encodeURIComponent(username)}`, { headers: getAuthHeaders() })
+    authFetch(`/api/admin/user-analytics?user=${encodeURIComponent(username)}`)
       .then(r => r.ok ? r.json() : null)
       .then(d => setDetail(d))
       .finally(() => setDetailLoading(false));

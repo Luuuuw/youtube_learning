@@ -1,3 +1,4 @@
+import { NextRequest } from 'next/server';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('@/lib/auth-service', () => ({
@@ -10,12 +11,10 @@ vi.mock('@/lib/auth-service', () => ({
 import { verifyAuth, verifyAdmin, unauthorizedResponse, forbiddenResponse } from '@/lib/auth-middleware';
 import { AuthService } from '@/lib/auth-service';
 
-function mockRequest(authHeader?: string) {
-  return {
-    headers: {
-      get: (name: string) => name === 'authorization' ? (authHeader ?? null) : null,
-    },
-  } as any;
+function mockRequest(cookie?: string) {
+  return new NextRequest('https://test.example/api/test', {
+    headers: cookie ? { Cookie: `ve-session=${cookie}` } : {},
+  });
 }
 
 beforeEach(() => {
@@ -23,12 +22,43 @@ beforeEach(() => {
 });
 
 describe('verifyAuth', () => {
-  it('无 authorization header 返回 invalid', () => {
+  it('阻止跨站写请求', () => {
+    const req = new NextRequest('https://test.example/api/test', {
+      method: 'POST',
+      headers: { Cookie: 've-session=active', Origin: 'https://other.example' },
+    });
+    expect(verifyAuth(req).valid).toBe(false);
+    expect(AuthService.validateSession).not.toHaveBeenCalled();
+  });
+
+  it('只接受实际循环地址的同源写请求', () => {
+    vi.mocked(AuthService.validateSession).mockReturnValue({
+      valid: true,
+      session: { cookieAuth: true, createdAt: Date.now(), code: 'member', role: 'guest' },
+    });
+    const send = (origin: string) => verifyAuth(new NextRequest('http://127.0.0.1:3011/api/test', {
+      method: 'POST',
+      headers: { Host: '127.0.0.1:3011', Cookie: 've-session=active', Origin: origin },
+    }));
+    expect(send('http://127.0.0.1:3011').valid).toBe(true);
+    expect(send('http://127.0.0.1:3012').valid).toBe(false);
+    expect(send('http://localhost:3011').valid).toBe(false);
+  });
+
+  it('旧格式会话不能作为新版 Cookie 使用', () => {
+    vi.mocked(AuthService.validateSession).mockReturnValue({
+      valid: true,
+      session: { createdAt: Date.now(), code: 'member', role: 'guest' },
+    });
+    expect(verifyAuth(mockRequest('legacy')).valid).toBe(false);
+  });
+
+  it('无会话 Cookie 返回 invalid', () => {
     const result = verifyAuth(mockRequest());
     expect(result.valid).toBe(false);
   });
 
-  it('空字符串 authorization 返回 invalid', () => {
+  it('空会话 Cookie 返回 invalid', () => {
     const result = verifyAuth(mockRequest(''));
     expect(result.valid).toBe(false);
   });
@@ -36,11 +66,11 @@ describe('verifyAuth', () => {
   it('有效 token 返回 valid + 用户信息', () => {
     vi.mocked(AuthService.validateSession).mockReturnValue({
       valid: true,
-      session: { createdAt: Date.now(), code: 'admin1', role: 'admin' },
+      session: { cookieAuth: true, createdAt: Date.now(), code: 'admin1', role: 'admin' },
       shouldDelete: false,
     });
 
-    const result = verifyAuth(mockRequest('Bearer valid_token'));
+    const result = verifyAuth(mockRequest('valid_token'));
     expect(result.valid).toBe(true);
     expect(result.code).toBe('admin1');
     expect(result.role).toBe('admin');
@@ -52,7 +82,7 @@ describe('verifyAuth', () => {
       shouldDelete: false,
     });
 
-    const result = verifyAuth(mockRequest('Bearer bad_token'));
+    const result = verifyAuth(mockRequest('bad_token'));
     expect(result.valid).toBe(false);
     expect(AuthService.cleanupInvalidSession).not.toHaveBeenCalled();
   });
@@ -60,23 +90,23 @@ describe('verifyAuth', () => {
   it('过期 token 返回 invalid 并清理', () => {
     vi.mocked(AuthService.validateSession).mockReturnValue({
       valid: false,
-      session: { createdAt: 0, code: 'u1', role: 'guest' },
+      session: { cookieAuth: true, createdAt: 0, code: 'u1', role: 'guest' },
       shouldDelete: true,
     });
 
-    const result = verifyAuth(mockRequest('Bearer expired_token'));
+    const result = verifyAuth(mockRequest('expired_token'));
     expect(result.valid).toBe(false);
     expect(AuthService.cleanupInvalidSession).toHaveBeenCalledWith('expired_token');
   });
 
-  it('Bearer 前缀正确去除', () => {
+  it('从 Cookie 读取会话', () => {
     vi.mocked(AuthService.validateSession).mockReturnValue({
       valid: true,
-      session: { createdAt: Date.now(), code: 'u1', role: 'guest' },
+      session: { cookieAuth: true, createdAt: Date.now(), code: 'u1', role: 'guest' },
       shouldDelete: false,
     });
 
-    verifyAuth(mockRequest('Bearer abc123'));
+    verifyAuth(mockRequest('abc123'));
     expect(AuthService.validateSession).toHaveBeenCalledWith('abc123');
   });
 });
@@ -91,9 +121,9 @@ describe('verifyAdmin', () => {
   it('要求修改临时密码的管理员暂不能使用后台', () => {
     vi.mocked(AuthService.validateSession).mockReturnValue({
       valid: true,
-      session: { createdAt: Date.now(), code: 'pending', role: 'admin', mustChangePassword: true },
+      session: { cookieAuth: true, createdAt: Date.now(), code: 'pending', role: 'admin', mustChangePassword: true },
     });
-    assertDenied(verifyAdmin(mockRequest('Bearer pending_token')), 403);
+    assertDenied(verifyAdmin(mockRequest('pending_token')), 403);
   });
 
   it('未认证时返回 invalid', () => {
@@ -102,29 +132,29 @@ describe('verifyAdmin', () => {
       shouldDelete: false,
     });
 
-    const result = verifyAdmin(mockRequest('Bearer some_token'));
+    const result = verifyAdmin(mockRequest('some_token'));
     assertDenied(result, 401);
   });
 
   it('guest 角色返回 invalid', () => {
     vi.mocked(AuthService.validateSession).mockReturnValue({
       valid: true,
-      session: { createdAt: Date.now(), code: 'guest1', role: 'guest' },
+      session: { cookieAuth: true, createdAt: Date.now(), code: 'guest1', role: 'guest' },
       shouldDelete: false,
     });
 
-    const result = verifyAdmin(mockRequest('Bearer guest_token'));
+    const result = verifyAdmin(mockRequest('guest_token'));
     assertDenied(result, 403);
   });
 
   it('admin 角色返回 valid', () => {
     vi.mocked(AuthService.validateSession).mockReturnValue({
       valid: true,
-      session: { createdAt: Date.now(), code: 'admin1', role: 'admin' },
+      session: { cookieAuth: true, createdAt: Date.now(), code: 'admin1', role: 'admin' },
       shouldDelete: false,
     });
 
-    const result = verifyAdmin(mockRequest('Bearer admin_token'));
+    const result = verifyAdmin(mockRequest('admin_token'));
     expect(result).toEqual({ valid: true, role: 'admin', code: 'admin1' });
   });
 });

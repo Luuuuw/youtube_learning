@@ -77,18 +77,56 @@ describe('AuthService.validateSession', () => {
   });
 
   it('会话恰好差1ms过期时仍返回 valid', () => {
-    const almostExpired = Date.now() - AUTH_CONSTANTS.SESSION_EXPIRY_MS + 1;
-    authSessions.set('almost_token', { createdAt: almostExpired, code: 'user1', role: 'guest' });
-    vi.mocked(getUserByUsername).mockReturnValue({ username: 'user1', disabled: false } as any);
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const almostExpired = now - AUTH_CONSTANTS.SESSION_EXPIRY_MS + 1;
+      authSessions.set('almost_token', { createdAt: almostExpired, code: 'user1', role: 'guest' });
+      vi.mocked(getUserByUsername).mockReturnValue({ username: 'user1', disabled: false } as any);
+      expect(AuthService.validateSession('almost_token').valid).toBe(true);
+      clock.mockReturnValue(now + 1);
+      expect(AuthService.validateSession('almost_token').valid).toBe(false);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+});
 
-    const result = AuthService.validateSession('almost_token');
-    expect(result.valid).toBe(true);
+describe('旧会话换发', () => {
+  it('换发后原令牌失效，管理员引用仍能撤销新会话', () => {
+    const old = 'legacy-test-token';
+    authSessions.set(old, { id: 'test-session-id', createdAt: Date.now(), code: 'member', role: 'admin' });
+    vi.mocked(getUserByUsername).mockReturnValue({
+      username: 'member', role: 'guest', disabled: false,
+    } as ReturnType<typeof getUserByUsername>);
+
+    const rotated = AuthService.rotateLegacySession(old);
+    expect(rotated?.token).not.toBe(old);
+    expect(rotated?.session).toMatchObject({ id: 'test-session-id', code: 'member', role: 'guest', cookieAuth: true });
+    expect(AuthService.validateSession(old).valid).toBe(false);
+    expect(AuthService.rotateLegacySession(old)).toBeNull();
+    expect(rotated && AuthService.validateSession(rotated.token).valid).toBe(true);
+    expect(AuthService.revokeSession('test-session-id')).toBe(true);
+    expect(rotated && AuthService.validateSession(rotated.token).valid).toBe(false);
+  });
+
+  it('落盘失败时保留可重试的旧会话', () => {
+    const old = 'legacy-retry-token';
+    authSessions.set(old, { createdAt: Date.now(), code: 'member', role: 'guest' });
+    vi.mocked(getUserByUsername).mockReturnValue({
+      username: 'member', role: 'guest', disabled: false,
+    } as ReturnType<typeof getUserByUsername>);
+    vi.mocked(persistSessions).mockImplementationOnce(() => { throw new Error('test disk failure'); });
+    expect(() => AuthService.rotateLegacySession(old)).toThrow('test disk failure');
+    expect(AuthService.validateSession(old).valid).toBe(true);
+    const rotated = AuthService.rotateLegacySession(old);
+    expect(rotated?.session.cookieAuth).toBe(true);
   });
 });
 
 describe('管理员会话列表及撤销', () => {
   it('从账号读取当前角色并为旧会话生成独立引用', () => {
-    authSessions.set('old_bearer', { createdAt: Date.now(), code: 'member', role: 'admin' });
+    authSessions.set('old_bearer', { cookieAuth: true, createdAt: Date.now(), code: 'member', role: 'admin' });
     authSessions.set('disabled_bearer', { createdAt: Date.now(), code: 'disabled', role: 'admin' });
     vi.mocked(getUserByUsername).mockImplementation(username => ({
       username, role: 'guest', disabled: username === 'disabled',

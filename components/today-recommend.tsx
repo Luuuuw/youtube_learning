@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { Play, BookOpen, Brain, Flame, ChevronRight, Clock, ArrowRight } from 'lucide-react';
@@ -30,12 +31,10 @@ export default function TodayRecommend({ videos, userCode }: TodayRecommendProps
     }
 
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
-      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 
       const [vocabRes, calendarRes] = await Promise.all([
-        fetch('/api/vocab?type=stats', { headers }).then(r => r.json()).catch(() => ({})),
-        fetch('/api/activity/calendar', { headers }).then(r => r.json()).catch(() => []),
+        authFetch('/api/vocab?type=stats').then(r => r.json()).catch(() => ({})),
+        authFetch('/api/activity/calendar').then(r => r.json()).catch(() => []),
       ]);
 
       const vocabStats = vocabRes.stats || {};

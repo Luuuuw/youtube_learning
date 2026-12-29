@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import Link from 'next/link';
 import { ChevronLeft, Headphones } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -52,10 +53,7 @@ export default function ShadowingRoutes({ videos, account }: { videos: VideoMeta
     setPending(videoId);
     setError('');
     try {
-      const token = localStorage.getItem('ve-session-token');
-      const response = await fetch(`/api/videos/${encodeURIComponent(videoId)}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
+      const response = await authFetch(`/api/videos/${encodeURIComponent(videoId)}`);
       if (response.status === 401) throw new Error('登录已过期，请重新登录后再练习。');
       if (!response.ok) throw new Error('加载视频失败，请重试。');
 

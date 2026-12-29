@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, Settings, HelpCircle, Ear, EarOff, X, Keyboard, Zap, BookOpen, MessageSquare, Lightbulb, User, Brain, Mic, Clock } from 'lucide-react';
@@ -72,23 +73,14 @@ export default function VideoLearningPage({
   const isAdmin = role === 'admin';
 
   useEffect(() => {
-    if (userCode && id) {
-      const token = localStorage.getItem('ve-session-token');
-      if (token) {
-        fetch('/api/activity/record', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ videoId: id }),
-        })
-          .then(() => {
-            window.dispatchEvent(new CustomEvent('ve-activity-recorded'));
-          })
-          .catch(() => {});
-      }
-    }
+    if (!userCode || !id) return;
+    authFetch('/api/activity/record', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ videoId: id }),
+    }).then(response => {
+      if (response.ok) window.dispatchEvent(new CustomEvent('ve-activity-recorded'));
+    }).catch(() => {});
   }, [userCode, id]);
 
   // 后台翻译轮询：每隔 10s 拉一次翻译状态，翻译完成自动刷新
@@ -101,16 +93,12 @@ export default function VideoLearningPage({
     const poll = async () => {
       if (cancelled) return;
       try {
-        const res = await fetch(`/api/translate-subtitles?videoId=${encodeURIComponent(id)}&check=1`, {
-          headers: { Authorization: `Bearer ${localStorage.getItem('ve-session-token') || ''}` },
-        });
+        const res = await authFetch(`/api/translate-subtitles?videoId=${encodeURIComponent(id)}&check=1`);
         if (res.ok) {
           const data = await res.json();
           if (data.done) {
             // 拉取最新字幕
-            const r2 = await fetch(`/api/videos/${id}`, {
-              headers: { Authorization: `Bearer ${localStorage.getItem('ve-session-token') || ''}` },
-            });
+            const r2 = await authFetch(`/api/videos/${id}`);
             if (r2.ok) {
               const v = await r2.json();
               if (Array.isArray(v.zhSubtitles) && v.zhSubtitles.length > 0) {
@@ -341,10 +329,9 @@ export default function VideoLearningPage({
     setOffsetSaving(true);
     setOffsetStatus(null);
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
-      const res = await fetch('/api/subtitle-offset', {
+      const res = await authFetch('/api/subtitle-offset', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ videoId: id, offsetS: subtitleOffsetDelta }),
       });
       const data = await res.json().catch(() => ({}));

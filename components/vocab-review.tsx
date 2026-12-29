@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useState, useEffect, useCallback } from 'react';
 import { RotateCcw, Check, X, Brain, TrendingUp, Volume2 } from 'lucide-react';
 
@@ -31,10 +32,7 @@ export default function VocabReview({ onComplete }: VocabReviewProps) {
   const fetchDueWords = useCallback(async () => {
     setLoading(true);
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-      const res = await fetch('/api/vocab?type=due', {
-        headers: token ? { Authorization: `Bearer ${token}` } as Record<string, string> : {},
-      });
+      const res = await authFetch('/api/vocab?type=due');
       const data = await res.json();
       setWords(data.words || []);
       setCurrentIndex(0);
@@ -59,12 +57,10 @@ export default function VocabReview({ onComplete }: VocabReviewProps) {
   const handleReview = async (result: 'remember' | 'forget') => {
     if (!currentWord) return;
 
-    const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-    await fetch('/api/vocab', {
+    await authFetch('/api/vocab', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({ action: 'review', id: currentWord.id, result }),
     });

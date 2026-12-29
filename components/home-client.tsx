@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -91,19 +92,12 @@ export default function HomeClient({ videos: initialVideos }: HomeClientProps) {
     return result;
   }, [videos, searchQuery, activeCategory, activeDifficulty]);
 
-  const getAuthToken = useCallback(() => {
-    if (typeof window === 'undefined') return '';
-    return localStorage.getItem('ve-session-token') || '';
-  }, []);
-
   const handleDeleteVideo = useCallback(async () => {
     if (!deletingVideoId) return;
     setDeleting(true);
-    const token = getAuthToken();
     try {
-      const res = await fetch(`/api/videos/${deletingVideoId}`, {
+      const res = await authFetch(`/api/videos/${deletingVideoId}`, {
         method: 'DELETE',
-        headers: { 'Authorization': `Bearer ${token}` },
       });
       if (res.ok) {
         setVideos(prev => prev.filter(v => v.id !== deletingVideoId));
@@ -117,18 +111,16 @@ export default function HomeClient({ videos: initialVideos }: HomeClientProps) {
       alert('网络错误，请重试');
     }
     setDeleting(false);
-  }, [deletingVideoId, getAuthToken]);
+  }, [deletingVideoId]);
 
   const startProcessAll = useCallback(async (force = false, videoIds?: string[], step?: string) => {
     setProcessRunning(true);
     setShowProcessDialog(true);
-    const token = getAuthToken();
     try {
-      const res = await fetch('/api/process-all', {
+      const res = await authFetch('/api/process-all', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
         },
         body: JSON.stringify({ force, videoIds, step }),
       });
@@ -143,7 +135,7 @@ export default function HomeClient({ videos: initialVideos }: HomeClientProps) {
       alert('网络错误，请重试');
       setProcessRunning(false);
     }
-  }, [getAuthToken]);
+  }, []);
 
   const pollProcessProgress = useCallback(() => {
     let elapsed = 0;
@@ -151,10 +143,7 @@ export default function HomeClient({ videos: initialVideos }: HomeClientProps) {
     const interval = setInterval(async () => {
       elapsed += 2;
       try {
-        const token = getAuthToken();
-        const res = await fetch('/api/process-all', {
-          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
-        });
+        const res = await authFetch('/api/process-all');
         const data = await res.json();
         setProcessProgress({
           ...data,
@@ -177,13 +166,10 @@ export default function HomeClient({ videos: initialVideos }: HomeClientProps) {
         }
       }
     }, 2000);
-  }, [router, getAuthToken]);
+  }, [router]);
 
   useEffect(() => {
-    const token = getAuthToken();
-    fetch('/api/videos/popular', {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    })
+    authFetch('/api/videos/popular')
       .then(res => res.json())
       .then(data => {
         if (data.videos?.length > 0) {
@@ -221,18 +207,15 @@ export default function HomeClient({ videos: initialVideos }: HomeClientProps) {
 
     setTaggingInProgress(true);
     setTaggingProgress({ current: 0, total: targets.length });
-
-    const token = getAuthToken();
     const newResults = { ...taggingResults };
 
     for (let i = 0; i < targets.length; i++) {
       const video = targets[i];
       try {
-        const res = await fetch('/api/tag-video', {
+        const res = await authFetch('/api/tag-video', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`,
           },
           body: JSON.stringify({ videoId: video.id }),
         });
@@ -260,7 +243,7 @@ export default function HomeClient({ videos: initialVideos }: HomeClientProps) {
 
     setTaggingInProgress(false);
     setRetagAll(false);
-  }, [tagVideos, taggingResults, getAuthToken, retagAll]);
+  }, [tagVideos, taggingResults, retagAll]);
 
   const startEditTag = useCallback((video: VideoMeta) => {
     setEditingVideoId(video.id);
@@ -272,14 +255,11 @@ export default function HomeClient({ videos: initialVideos }: HomeClientProps) {
     if (!editingVideoId || !editCategory || !editDifficulty) return;
     setSavingEdit(true);
     setEditError('');
-
-    const token = getAuthToken();
     try {
-      const res = await fetch('/api/update-tags', {
+      const res = await authFetch('/api/update-tags', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
         },
         body: JSON.stringify({ videoId: editingVideoId, category: editCategory, difficulty: editDifficulty }),
       });
@@ -298,7 +278,7 @@ export default function HomeClient({ videos: initialVideos }: HomeClientProps) {
     }
 
     setSavingEdit(false);
-  }, [editingVideoId, editCategory, editDifficulty, getAuthToken]);
+  }, [editingVideoId, editCategory, editDifficulty]);
 
   return (
     <>
@@ -877,13 +857,11 @@ export default function HomeClient({ videos: initialVideos }: HomeClientProps) {
                   onClick={async () => {
                     setProcessRunning(true);
                     setShowProcessDialog(true);
-                    const token = getAuthToken();
                     try {
-                      const res = await fetch('/api/vocab/bank/build', {
+                      const res = await authFetch('/api/vocab/bank/build', {
                         method: 'POST',
                         headers: {
                           'Content-Type': 'application/json',
-                          'Authorization': `Bearer ${token}`,
                         },
                         body: JSON.stringify({ force: true }),
                       });

@@ -1,3 +1,4 @@
+import { authFetch } from '@/lib/auth-fetch';
 import { useState, useEffect, useCallback } from 'react';
 import { Subtitle } from '@/lib/vtt-parser';
 
@@ -22,12 +23,10 @@ export function useSubtitleTranslation(
     setTranslating(true);
     setError('');
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-      const response = await fetch('/api/translate-subtitles', {
+      const response = await authFetch('/api/translate-subtitles', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
           videoId,

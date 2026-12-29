@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import React, { useMemo, useState, useCallback, useEffect } from 'react';
 import { ChevronDown, ChevronRight, Play, Plus, Check, Search, Loader2 } from 'lucide-react';
 import { getVideoVocab, LearningPriority, VideoVocabEntry, ExamLevel } from '@/lib/word-classify';
@@ -80,12 +81,10 @@ export function VideoVocabPanel({
     }
 
     setBatchLookupLoading(true);
-    const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-    fetch('/api/vocab/batch-lookup', {
+    authFetch('/api/vocab/batch-lookup', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({ words: wordsWithoutDef }),
     })

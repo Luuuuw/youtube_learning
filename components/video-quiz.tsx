@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useAuth } from '@/lib/auth-context';
 
 import { useState, useCallback, useRef, useEffect } from 'react';
@@ -155,19 +156,17 @@ export default function VideoQuiz({ open, onClose, videoId, videoUrl, videoRef }
     setLoading(true);
     setError('');
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
       };
-      const draw = () => fetch('/api/quiz/draw', {
+      const draw = () => authFetch('/api/quiz/draw', {
         method: 'POST',
         headers,
         body: JSON.stringify({ videoId, count: 6, stars }),
       });
       let drawRes = await draw();
       if (drawRes.status === 404 && role === 'admin') {
-        const generated = await fetch('/api/quiz/generate', {
+        const generated = await authFetch('/api/quiz/generate', {
           method: 'POST',
           headers,
           body: JSON.stringify({ videoId }),

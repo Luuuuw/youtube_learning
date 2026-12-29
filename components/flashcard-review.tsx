@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -66,11 +67,6 @@ function renderBold(text: string): React.ReactNode[] {
   });
 }
 
-function getAuthHeaders(): Record<string, string> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
 export default function FlashcardReview({ cards, onComplete, onReturn, returnLabel = '返回视频闪卡', practiceOnly = false }: Props) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [flipped, setFlipped] = useState(false);
@@ -100,9 +96,9 @@ export default function FlashcardReview({ cards, onComplete, onReturn, returnLab
     setSavingFavorite(true);
     setError(null);
     try {
-      const response = await fetch('/api/flashcards', {
+      const response = await authFetch('/api/flashcards', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cardId: card.id, favorite: !isFavorite }),
       });
       if (!response.ok) throw new Error('收藏状态保存失败，请重试');
@@ -132,10 +128,8 @@ export default function FlashcardReview({ cards, onComplete, onReturn, returnLab
     setDeleting(true);
     setDeleteConfirm(false);
     try {
-      const token = localStorage.getItem('ve-session-token');
-      const res = await fetch(`/api/flashcards?id=${card.id}`, {
+      const res = await authFetch(`/api/flashcards?id=${card.id}`, {
         method: 'DELETE',
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
       if (!res.ok) { const d = await res.json(); throw new Error(d.error); }
       setDeletedIds(ids => new Set(ids).add(card.id));
@@ -178,9 +172,9 @@ export default function FlashcardReview({ cards, onComplete, onReturn, returnLab
     setError(null);
     const durationMs = Date.now() - shownAt;
     try {
-      const r = await fetch('/api/flashcards/review', {
+      const r = await authFetch('/api/flashcards/review', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ cardId: card.id, rating, durationMs }),
       });
       if (!r.ok) {

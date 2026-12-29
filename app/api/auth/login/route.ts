@@ -1,3 +1,4 @@
+import { isSameOriginRequest, SESSION_COOKIE, setSessionCookie, validateCookieSession } from '@/lib/session-cookie';
 import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import authSessions, { persistSessions, checkRateLimit, recordFailedAttempt, clearFailedAttempts } from '@/lib/auth-sessions';
@@ -12,6 +13,10 @@ function getClientIp(req: NextRequest): string {
 }
 
 export async function POST(req: NextRequest) {
+  if (!isSameOriginRequest(req)) {
+    return NextResponse.json({ success: false, error: '请求来源无效' }, { status: 403 });
+  }
+
   try {
     initAdminIfEmpty();
     const body = await req.json();
@@ -54,26 +59,38 @@ export async function POST(req: NextRequest) {
 
     AuthService.cleanExpiredSessions();
 
+    const previousToken = req.cookies.get(SESSION_COOKIE)?.value;
+    if (previousToken && validateCookieSession(previousToken)) {
+      AuthService.cleanupInvalidSession(previousToken, true);
+    }
+
     AuthService.checkAndEvictOldestSession(resolvedUsername);
 
     const token = AuthService.generateToken();
     authSessions.set(token, {
       id: randomUUID(),
+      cookieAuth: true,
       createdAt: Date.now(),
       code: resolvedUsername,
       role: result.user.role,
       mustChangePassword: result.user.mustChangePassword,
     });
-    persistSessions();
+    try {
+      persistSessions(true);
+    } catch (error) {
+      authSessions.delete(token);
+      throw error;
+    }
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
-      token,
       role: result.user.role,
       code: resolvedUsername,
       displayName: result.user.displayName || null,
       mustChangePassword: result.user.mustChangePassword,
-    });
+    }, { headers: { 'Cache-Control': 'no-store' } });
+    setSessionCookie(req, response, token);
+    return response;
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : '服务器错误';
     return NextResponse.json({ success: false, error: msg }, { status: 500 });

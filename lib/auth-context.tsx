@@ -1,7 +1,8 @@
 'use client';
 
-import { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
+import { createContext, useContext, useState, useEffect, useCallback, useRef, ReactNode } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
+import { authFetch, clearLegacyBrowserSession, verifyBrowserSession, withBrowserSessionLock } from '@/lib/auth-fetch';
 
 export type UserRole = 'admin' | 'guest';
 
@@ -13,7 +14,7 @@ interface AuthContextType {
   displayName: string | null;
   mustChangePassword: boolean;
   loginWithAccount: (username: string, password: string) => Promise<{ success: boolean; error?: string; mustChangePassword?: boolean }>;
-  logout: () => void;
+  logout: () => Promise<void>;
   clearMustChangePassword: () => void;
   updateDisplayName: (name: string) => Promise<{ success: boolean; error?: string }>;
 }
@@ -26,193 +27,136 @@ const AuthContext = createContext<AuthContextType>({
   displayName: null,
   mustChangePassword: false,
   loginWithAccount: async () => ({ success: false }),
-  logout: () => {},
+  logout: async () => {},
   clearMustChangePassword: () => {},
   updateDisplayName: async () => ({ success: false }),
 });
 
-const SESSION_KEY = 've-session-token';
-const ROLE_KEY = 've-session-role';
-const CODE_KEY = 've-session-code';
-const DISPLAY_NAME_KEY = 've-display-name';
-const MUST_CHANGE_KEY = 've-must-change-password';
+type SessionProfile = {
+  code: string;
+  role: UserRole;
+  displayName: string | null;
+  mustChangePassword: boolean;
+};
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [session, setSession] = useState<SessionProfile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [role, setRole] = useState<UserRole | null>(null);
-  const [userCode, setUserCode] = useState<string | null>(null);
-  const [displayName, setDisplayName] = useState<string | null>(null);
-  const [mustChangePassword, setMustChangePassword] = useState(false);
+  const navigating = useRef(false);
+  const verifiedAccount = useRef<string | null>(null);
   const router = useRouter();
   const pathname = usePathname();
 
   useEffect(() => {
-    const token = localStorage.getItem(SESSION_KEY);
-
-    if (token) {
-      fetch('/api/auth/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token }),
-      })
-        .then(res => res.json())
-        .then(data => {
-          if (data.valid && data.role) {
-            setIsAuthenticated(true);
-            setRole(data.role);
-            localStorage.setItem(ROLE_KEY, data.role);
-            if (data.code) {
-              setUserCode(data.code);
-              localStorage.setItem(CODE_KEY, data.code);
+    let active = true;
+    let checking = false;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const verify = async () => {
+      if (checking || navigating.current) return;
+      checking = true;
+      clearTimeout(retry);
+      let verified = false;
+      try {
+        const response = await verifyBrowserSession();
+        if (navigating.current || !active) return;
+        if (response.status === 401) {
+          verifiedAccount.current = null;
+          setSession(null);
+          verified = true;
+        } else if (response.ok) {
+          const profile = await response.json();
+          if (!navigating.current && active) {
+            const next = profile.valid ? profile as SessionProfile : null;
+            if (next && verifiedAccount.current && verifiedAccount.current !== next.code) {
+              navigating.current = true;
+              window.location.reload();
+              return;
             }
-            if (data.displayName) {
-              setDisplayName(data.displayName);
-              localStorage.setItem(DISPLAY_NAME_KEY, data.displayName);
-            } else {
-              setDisplayName(null);
-              localStorage.removeItem(DISPLAY_NAME_KEY);
-            }
-            if (data.mustChangePassword) {
-              setMustChangePassword(true);
-              localStorage.setItem(MUST_CHANGE_KEY, 'true');
-              router.replace('/change-password');
-            } else {
-              setMustChangePassword(false);
-              localStorage.removeItem(MUST_CHANGE_KEY);
-            }
-          } else {
-            localStorage.removeItem(SESSION_KEY);
-            localStorage.removeItem(ROLE_KEY);
-            localStorage.removeItem(CODE_KEY);
-            localStorage.removeItem(DISPLAY_NAME_KEY);
-            localStorage.removeItem(MUST_CHANGE_KEY);
-            setIsAuthenticated(false);
-            setRole(null);
-            setUserCode(null);
-            setDisplayName(null);
-            setMustChangePassword(false);
+            verifiedAccount.current = next?.code ?? null;
+            setSession(next);
+            verified = true;
           }
-        })
-        .catch(() => {
-          setIsAuthenticated(false);
-          setRole(null);
-        })
-        .finally(() => setIsLoading(false));
-    } else {
-      setIsLoading(false);
-    }
+        }
+      } catch {
+        // Keep the last known profile if a background check is interrupted.
+      } finally {
+        checking = false;
+        if (active && !navigating.current) {
+          if (verified) setIsLoading(false);
+          else retry = setTimeout(verify, 3000);
+        }
+      }
+    };
+
+    void verify();
+    window.addEventListener('focus', verify);
+    window.addEventListener('ve-unauthorized', verify);
+    return () => {
+      active = false;
+      clearTimeout(retry);
+      window.removeEventListener('focus', verify);
+      window.removeEventListener('ve-unauthorized', verify);
+    };
   }, []);
 
   useEffect(() => {
-    const handleUnauthorized = () => {
-      localStorage.removeItem(SESSION_KEY);
-      localStorage.removeItem(ROLE_KEY);
-      localStorage.removeItem(CODE_KEY);
-      localStorage.removeItem(DISPLAY_NAME_KEY);
-      localStorage.removeItem(MUST_CHANGE_KEY);
-      document.cookie = 've-session-token=; path=/; max-age=0';
-      setIsAuthenticated(false);
-      setRole(null);
-      setUserCode(null);
-      setDisplayName(null);
-      setMustChangePassword(false);
-      router.replace('/login');
-    };
-    window.addEventListener('ve-unauthorized', handleUnauthorized);
-    return () => window.removeEventListener('ve-unauthorized', handleUnauthorized);
-  }, [router]);
-
-  useEffect(() => {
-    if (!isLoading && !isAuthenticated && pathname !== '/login') {
-      router.replace('/login');
-    }
-  }, [isLoading, isAuthenticated, pathname, router]);
+    if (isLoading || navigating.current) return;
+    if (!session && pathname !== '/login') router.replace('/login');
+    if (session?.mustChangePassword && pathname !== '/change-password') router.replace('/change-password');
+    if (session && !session.mustChangePassword && pathname === '/login') router.replace('/');
+  }, [isLoading, session, pathname, router]);
 
   const loginWithAccount = useCallback(async (username: string, password: string) => {
+    navigating.current = true;
     try {
-      const res = await fetch('/api/auth/login', {
+      const res = await withBrowserSessionLock(() => fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password }),
-      });
+      }));
       const data = await res.json();
-      if (data.success && data.token && data.role) {
-        localStorage.setItem(SESSION_KEY, data.token);
-        localStorage.setItem(ROLE_KEY, data.role);
-        setUserCode(data.code || username);
-        localStorage.setItem(CODE_KEY, data.code || username);
-        const isSecure = window.location.protocol === 'https:';
-        document.cookie = `ve-session-token=${data.token}; path=/; max-age=${7 * 24 * 60 * 60}; SameSite=Lax${isSecure ? '; Secure' : ''}`;
-        setIsAuthenticated(true);
-        setRole(data.role);
-        setUserCode(data.code || username);
-        if (data.displayName) {
-          setDisplayName(data.displayName);
-          localStorage.setItem(DISPLAY_NAME_KEY, data.displayName);
-        } else {
-          setDisplayName(null);
-          localStorage.removeItem(DISPLAY_NAME_KEY);
-        }
-        if (data.mustChangePassword) {
-          setMustChangePassword(true);
-          localStorage.setItem(MUST_CHANGE_KEY, 'true');
-          router.push('/change-password');
-        } else {
-          setMustChangePassword(false);
-          localStorage.removeItem(MUST_CHANGE_KEY);
-          router.push('/');
-        }
-        return { success: true, mustChangePassword: data.mustChangePassword };
+      if (!res.ok || !data.success) {
+        navigating.current = false;
+        return { success: false, error: data.error || '用户名或密码错误' };
       }
-      return { success: false, error: data.error || '用户名或密码错误' };
+      clearLegacyBrowserSession();
+      // Reload the app so that cached server pages cannot belong to a previous account.
+      window.location.replace(data.mustChangePassword ? '/change-password' : '/');
+      return { success: true, mustChangePassword: data.mustChangePassword };
     } catch {
+      navigating.current = false;
       return { success: false, error: '网络错误，请重试' };
     }
-  }, [router]);
+  }, []);
 
-  const logout = useCallback(() => {
-    const token = localStorage.getItem(SESSION_KEY);
-    if (token) {
-      fetch('/api/auth/logout', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      }).catch(() => {});
+  const logout = useCallback(async () => {
+    if (navigating.current) return;
+    navigating.current = true;
+    try {
+      const response = await withBrowserSessionLock(() => fetch('/api/auth/logout', { method: 'POST' }));
+      if (!response.ok) throw new Error('退出失败');
+      clearLegacyBrowserSession();
+      window.location.replace('/login');
+    } catch {
+      navigating.current = false;
+      window.alert('退出失败，请重试');
     }
-    localStorage.removeItem(SESSION_KEY);
-    localStorage.removeItem(ROLE_KEY);
-    localStorage.removeItem(CODE_KEY);
-    localStorage.removeItem(DISPLAY_NAME_KEY);
-    localStorage.removeItem(MUST_CHANGE_KEY);
-    document.cookie = 've-session-token=; path=/; max-age=0';
-    setIsAuthenticated(false);
-    setRole(null);
-    setUserCode(null);
-    setDisplayName(null);
-    setMustChangePassword(false);
-    router.push('/login');
-  }, [router]);
+  }, []);
 
   const clearMustChangePassword = useCallback(() => {
-    setMustChangePassword(false);
-    localStorage.removeItem(MUST_CHANGE_KEY);
+    setSession(current => current && { ...current, mustChangePassword: false });
   }, []);
 
   const updateDisplayName = useCallback(async (name: string) => {
     try {
-      const token = localStorage.getItem(SESSION_KEY);
-      const res = await fetch('/api/user/profile', {
+      const res = await authFetch('/api/user/profile', {
         method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } as Record<string, string> : {}),
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ displayName: name }),
       });
       const data = await res.json();
       if (data.success && data.displayName) {
-        setDisplayName(data.displayName);
-        localStorage.setItem(DISPLAY_NAME_KEY, data.displayName);
+        setSession(current => current && { ...current, displayName: data.displayName });
         return { success: true };
       }
       return { success: false, error: data.error || '修改失败' };
@@ -222,7 +166,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ isAuthenticated, isLoading, role, userCode, displayName, mustChangePassword, loginWithAccount, logout, clearMustChangePassword, updateDisplayName }}>
+    <AuthContext.Provider value={{
+      isAuthenticated: !!session, isLoading,
+      role: session?.role ?? null, userCode: session?.code ?? null, displayName: session?.displayName ?? null,
+      mustChangePassword: session?.mustChangePassword ?? false,
+      loginWithAccount, logout, clearMustChangePassword, updateDisplayName,
+    }}>
       {children}
     </AuthContext.Provider>
   );

@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -127,11 +128,6 @@ const FIX_KIND_LABEL: Record<FixKind, string> = {
   tag: '自动打标',
 };
 
-function getAuthHeaders(): Record<string, string> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
 export default function DashboardClient() {
   const [videos, setVideos] = useState<VideoHealth[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
@@ -152,7 +148,7 @@ export default function DashboardClient() {
 
   const loadDashboard = useCallback(async () => {
     try {
-      const r = await fetch('/api/admin/dashboard', { headers: getAuthHeaders() });
+      const r = await authFetch('/api/admin/dashboard');
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const d = await r.json();
       setVideos(d.videos || []);
@@ -169,7 +165,7 @@ export default function DashboardClient() {
   // 启动时检查是否有在跑的任务（页面刷新场景）
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/process-all', { headers: getAuthHeaders() })
+    authFetch('/api/process-all')
       .then(r => r.ok ? r.json() : null)
       .then(p => {
         if (cancelled || !p) return;
@@ -195,7 +191,7 @@ export default function DashboardClient() {
     stopPolling();
     const tick = async () => {
       try {
-        const r = await fetch('/api/process-all', { headers: getAuthHeaders() });
+        const r = await authFetch('/api/process-all');
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         const p: ProgressState = await r.json();
         setProgress(p);
@@ -228,7 +224,7 @@ export default function DashboardClient() {
 
     // 互斥检查
     try {
-      const r = await fetch('/api/process-all', { headers: getAuthHeaders() });
+      const r = await authFetch('/api/process-all');
       if (r.ok) {
         const p: ProgressState = await r.json();
         if (p.status === 'running') {
@@ -245,9 +241,9 @@ export default function DashboardClient() {
     if (action.kind === 'tag' || action.kind === 'translate') body.force = true;
 
     try {
-      const r = await fetch('/api/process-all', {
+      const r = await authFetch('/api/process-all', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...getAuthHeaders() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
       if (!r.ok) {

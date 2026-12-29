@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useCallback, useEffect, useState } from 'react';
 import { Loader2, AlertTriangle } from 'lucide-react';
 import FlashcardReview from '@/components/flashcard-review';
@@ -53,11 +54,6 @@ const DIM_CHIPS: { key: DimFilter; label: string }[] = [
   { key: 'favorites', label: '我的收藏' },
 ];
 
-function getAuthHeaders(): Record<string, string> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
 export default function FlashcardsClient() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [cards, setCards] = useState<CardWithState[]>([]);
@@ -69,7 +65,7 @@ export default function FlashcardsClient() {
 
   const loadStats = useCallback(async () => {
     try {
-      const r = await fetch('/api/flashcards/stats', { headers: getAuthHeaders() });
+      const r = await authFetch('/api/flashcards/stats');
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const d: Stats = await r.json();
       setStats(d);
@@ -86,7 +82,7 @@ export default function FlashcardsClient() {
     try {
       const qs = new URLSearchParams(d === 'favorites' ? { favorites: '1' } : { due_only: '1' });
       if (d !== 'all' && d !== 'favorites') qs.set('dimension', d);
-      const r = await fetch(`/api/flashcards?${qs.toString()}`, { headers: getAuthHeaders(), signal });
+      const r = await authFetch(`/api/flashcards?${qs.toString()}`, { signal });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const data = await r.json();
       if (!signal.aborted) setCards(data.cards || []);

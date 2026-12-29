@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { AuthService } from '@/lib/auth-service';
+import { isSameOriginRequest, SESSION_COOKIE, validateCookieSession } from '@/lib/session-cookie';
 
 export interface AuthInfo {
   valid: boolean;
@@ -9,18 +9,11 @@ export interface AuthInfo {
 }
 
 export function verifyAuth(req: NextRequest): AuthInfo {
-  const token = /^Bearer (\S+)$/.exec(req.headers.get('authorization') ?? '')?.[1];
-  if (!token) return { valid: false };
-  const result = AuthService.validateSession(token);
+  if (!isSameOriginRequest(req)) return { valid: false };
+  const token = req.cookies.get(SESSION_COOKIE)?.value;
+  const session = token ? validateCookieSession(token) : null;
+  if (!session) return { valid: false };
 
-  if (!result.valid) {
-    if (result.shouldDelete) {
-      AuthService.cleanupInvalidSession(token);
-    }
-    return { valid: false };
-  }
-
-  const session = result.session!;
   return { valid: true, code: session.code, role: session.role, mustChangePassword: session.mustChangePassword };
 }
 

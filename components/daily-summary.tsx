@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useState, useEffect, useCallback } from 'react';
 import { X, Trophy, Flame, BookOpen, Brain, Play, Mic, Target, CheckCircle2, Sparkles, PartyPopper, ArrowRight, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
@@ -29,13 +30,11 @@ export default function DailySummary({ open, onClose, userCode }: DailySummaryPr
     if (!userCode) return;
     setLoading(true);
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
-      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 
       const [vocabStatsRes, weeklyRes, calendarRes] = await Promise.all([
-        fetch('/api/vocab?type=stats', { headers }).then(r => r.json()).catch(() => ({})),
-        fetch('/api/vocab?type=weekly', { headers }).then(r => r.json()).catch(() => ({ weekly: [] })),
-        fetch('/api/activity/calendar', { headers }).then(r => r.json()).catch(() => []),
+        authFetch('/api/vocab?type=stats').then(r => r.json()).catch(() => ({})),
+        authFetch('/api/vocab?type=weekly').then(r => r.json()).catch(() => ({ weekly: [] })),
+        authFetch('/api/activity/calendar').then(r => r.json()).catch(() => []),
       ]);
 
       const stats = vocabStatsRes.stats || {};

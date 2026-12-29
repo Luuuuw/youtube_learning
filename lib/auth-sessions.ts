@@ -2,7 +2,7 @@ import { AUTH_CONSTANTS } from '@/lib/auth-constants';
 import { atomicWriteJsonSync } from '@/lib/atomic-write';
 import { DATA_DIR } from '@/lib/data-dir';
 
-export type AuthSession = { id?: string; createdAt: number; code: string; role: 'admin' | 'guest'; mustChangePassword?: boolean };
+export type AuthSession = { id?: string; cookieAuth?: true; createdAt: number; code: string; role: 'admin' | 'guest'; mustChangePassword?: boolean };
 
 import fs from 'fs';
 import path from 'path';

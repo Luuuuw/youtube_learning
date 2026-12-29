@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useState, useEffect } from 'react';
 import { X, Sparkles, ArrowRight, Pencil, Check, Loader2 } from 'lucide-react';
 
@@ -79,11 +80,9 @@ export default function AnnouncementModal({
 
   useEffect(() => {
     if (isOpen) {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-      const authHeaders: HeadersInit | undefined = token ? { Authorization: `Bearer ${token}` } : undefined;
 
       if (adminEdit && isAdmin) {
-        fetch('/api/announcement', { headers: authHeaders })
+        authFetch('/api/announcement')
           .then(r => r.json())
           .then(data => {
             if (data.announcement?.content) {
@@ -106,7 +105,7 @@ export default function AnnouncementModal({
       const hasSeenOnboarding = localStorage.getItem('ve-seen-onboarding');
       setShowOnboarding(!hasSeenOnboarding);
 
-      fetch('/api/announcement', { headers: authHeaders })
+      authFetch('/api/announcement')
         .then(r => r.json())
         .then(data => {
           if (data.announcement?.content) setAnnouncementContent(data.announcement.content);
@@ -146,10 +145,9 @@ export default function AnnouncementModal({
     if (editText.trim().length < 50) return;
     setSaving(true);
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
-      const res = await fetch('/api/announcement', {
+      const res = await authFetch('/api/announcement', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content: editText.trim() }),
       });
       if (res.ok) {

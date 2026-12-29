@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import {
@@ -40,10 +41,7 @@ export default function VocabClient() {
   const fetchWords = useCallback(async () => {
     setLoading(true);
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-      const res = await fetch('/api/vocab', {
-        headers: token ? { Authorization: `Bearer ${token}` } as Record<string, string> : {},
-      });
+      const res = await authFetch('/api/vocab');
       const data = await res.json();
       setWords(data.words || []);
     } catch {
@@ -60,10 +58,8 @@ export default function VocabClient() {
   const handleDelete = async (id: string) => {
     if (!confirm('确定要删除这个单词吗？')) return;
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-      await fetch(`/api/vocab?id=${id}`, {
+      await authFetch(`/api/vocab?id=${id}`, {
         method: 'DELETE',
-        headers: token ? { Authorization: `Bearer ${token}` } as Record<string, string> : {},
       });
       fetchWords();
     } catch {
@@ -74,12 +70,10 @@ export default function VocabClient() {
   const handleSaveEdit = async (id: string) => {
     if (!editDef.trim()) return;
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-      const res = await fetch('/api/vocab', {
+      const res = await authFetch('/api/vocab', {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({ id, definition: editDef.trim() }),
       });

@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { Check, Plus, Loader2 } from 'lucide-react';
 import { lookupWord, VocabBankEntry } from '@/lib/dictionary';
@@ -114,12 +115,10 @@ export default function WordTooltip({
 
   const handleAddVocab = useCallback(async () => {
     try {
-      const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-      const res = await fetch('/api/vocab', {
+      const res = await authFetch('/api/vocab', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
           word: cleanWord,

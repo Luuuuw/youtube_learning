@@ -3,6 +3,7 @@
 // AI 改动审批 + 历史看板
 // 两个 tab：pending（待审）+ recent（最近 applied，可 revert）
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Loader2, AlertCircle, CheckCircle2, RefreshCw, ChevronRight, RotateCcw,
@@ -43,11 +44,6 @@ interface AuditEntry {
 }
 
 type TabKey = 'pending' | 'recent';
-
-function authHeaders(): Record<string, string> {
-  const t = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-  return t ? { Authorization: `Bearer ${t}` } : {};
-}
 
 function toPreview(v: unknown, maxLen = 400): string {
   if (v === undefined || v === null) return '(空)';
@@ -104,7 +100,7 @@ export default function AiChangesClient() {
     setLoading(true);
     setErr(null);
     try {
-      const r = await fetch('/api/admin/ai-pending', { headers: authHeaders() });
+      const r = await authFetch('/api/admin/ai-pending');
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const d = await r.json();
       setPending(d.proposals || []);
@@ -119,7 +115,7 @@ export default function AiChangesClient() {
     setLoading(true);
     setErr(null);
     try {
-      const r = await fetch('/api/admin/ai-audit?action=applied&limit=50', { headers: authHeaders() });
+      const r = await authFetch('/api/admin/ai-audit?action=applied&limit=50');
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const d = await r.json();
       setAudit(d.entries || []);
@@ -149,9 +145,9 @@ export default function AiChangesClient() {
     if (ids.length === 0) return;
     setBusyIds(prev => { const n = new Set(prev); ids.forEach(id => n.add(id)); return n; });
     try {
-      const r = await fetch('/api/admin/ai-pending/approve', {
+      const r = await authFetch('/api/admin/ai-pending/approve', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids }),
       });
       const d = await r.json();
@@ -170,9 +166,9 @@ export default function AiChangesClient() {
     if (ids.length === 0) return;
     setBusyIds(prev => { const n = new Set(prev); ids.forEach(id => n.add(id)); return n; });
     try {
-      const r = await fetch('/api/admin/ai-pending/reject', {
+      const r = await authFetch('/api/admin/ai-pending/reject', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ids }),
       });
       const d = await r.json();
@@ -203,9 +199,9 @@ export default function AiChangesClient() {
   const handleRevert = useCallback(async (auditId: string) => {
     if (!window.confirm('revert 该改动 → 从 snapshot 恢复 target 文件。继续？')) return;
     try {
-      const r = await fetch('/api/admin/ai-revert', {
+      const r = await authFetch('/api/admin/ai-revert', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ auditId }),
       });
       const d = await r.json();

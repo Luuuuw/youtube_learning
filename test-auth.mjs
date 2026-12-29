@@ -1,4 +1,4 @@
-const BASE = 'http://localhost:3000';
+const BASE = process.env.TEST_BASE_URL || 'http://localhost:3000';
 
 let adminToken = '';
 let guestToken = '';
@@ -13,11 +13,13 @@ function log(name, pass, detail = '') {
 
 async function api(path, options = {}) {
   const url = `${BASE}${path}`;
-  const headers = { 'Content-Type': 'application/json', ...options.headers };
+  const headers = { 'Content-Type': 'application/json', Origin: new URL(BASE).origin, ...options.headers };
   try {
     const res = await fetch(url, { ...options, headers });
     const data = await res.json().catch(() => ({}));
-    return { status: res.status, ok: res.ok, data };
+    const sessionCookie = (res.headers.getSetCookie?.() ?? [res.headers.get('set-cookie') ?? ''])
+      .find(value => value.startsWith('ve-session='))?.split(';', 1)[0];
+    return { status: res.status, ok: res.ok, data, sessionCookie };
   } catch (e) {
     return { status: 0, ok: false, data: { error: e.message } };
   }
@@ -34,7 +36,7 @@ async function login(username, password) {
 async function verify(token) {
   const res = await api('/api/auth/verify', {
     method: 'POST',
-    body: JSON.stringify({ token }),
+    headers: { Cookie: token ?? '' },
   });
   return res;
 }
@@ -50,7 +52,7 @@ async function runTests() {
   {
     const res = await login('admin', 'Admin@2026');
     log('T1: admin 临时密码登录', res.ok, res.ok ? `role=${res.data.role}` : res.data.error);
-    if (res.ok) adminToken = res.data.token;
+    if (res.ok) adminToken = res.sessionCookie;
   }
 
   // T2: 验证 admin token
@@ -84,7 +86,7 @@ async function runTests() {
   {
     const res = await api('/api/auth/change-password', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Cookie: adminToken },
       body: JSON.stringify({ newPassword: 'Admin@2026new!' }),
     });
     log('T6: admin 强制修改密码', res.ok, res.ok ? 'success' : res.data.error);
@@ -101,7 +103,7 @@ async function runTests() {
   {
     const res = await login('admin', 'Admin@2026new!');
     log('T8: 用新密码登录成功', res.ok, res.ok ? `role=${res.data.role}` : res.data.error);
-    if (res.ok) adminToken = res.data.token;
+    if (res.ok) adminToken = res.sessionCookie;
   }
 
   // T9: 旧密码不能再登录
@@ -114,7 +116,7 @@ async function runTests() {
   {
     const res = await api('/api/auth/change-password', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Cookie: adminToken },
       body: JSON.stringify({ newPassword: 'Another@2026!' }),
     });
     log('T10: 非强制改密需旧密码', !res.ok, res.data.error);
@@ -124,13 +126,13 @@ async function runTests() {
   {
     const res = await api('/api/auth/change-password', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Cookie: adminToken },
       body: JSON.stringify({ oldPassword: 'Admin@2026new!', newPassword: 'Admin@2026new2!' }),
     });
     log('T11: 验证旧密码后修改成功', res.ok, res.ok ? 'success' : res.data.error);
     if (res.ok) {
       const relogin = await login('admin', 'Admin@2026new2!');
-      if (relogin.ok) adminToken = relogin.data.token;
+      if (relogin.ok) adminToken = relogin.sessionCookie;
     }
   }
 
@@ -138,7 +140,7 @@ async function runTests() {
   {
     const res = await api('/api/auth/change-password', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Cookie: adminToken },
       body: JSON.stringify({ oldPassword: 'Admin@2026new2!', newPassword: 'simple' }),
     });
     log('T12: 密码复杂度不足被拒绝', !res.ok, res.data.error);
@@ -150,7 +152,7 @@ async function runTests() {
   // T13: admin 获取用户列表
   {
     const res = await api('/api/admin/users', {
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Cookie: adminToken },
     });
     log('T13: admin 获取用户列表', res.ok && Array.isArray(res.data.users),
       `users=${res.data.users?.length}`);
@@ -160,7 +162,7 @@ async function runTests() {
   {
     const res = await api('/api/admin/users', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Cookie: adminToken },
       body: JSON.stringify({ username: 'testguest', role: 'guest' }),
     });
     log('T14: 创建普通用户', res.ok, res.ok ? `tempPassword=${res.data.tempPassword}` : res.data.error);
@@ -171,7 +173,7 @@ async function runTests() {
   {
     const res = await api('/api/admin/users', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Cookie: adminToken },
       body: JSON.stringify({ username: 'testadmin2', role: 'admin' }),
     });
     log('T15: 创建管理员用户', res.ok, res.ok ? `tempPassword=${res.data.tempPassword}` : res.data.error);
@@ -182,7 +184,7 @@ async function runTests() {
   {
     const res = await api('/api/admin/users', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Cookie: adminToken },
       body: JSON.stringify({ username: 'testguest', role: 'guest' }),
     });
     log('T16: 重复用户名创建失败', !res.ok, res.data.error);
@@ -192,7 +194,7 @@ async function runTests() {
   {
     const res = await api('/api/admin/users', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Cookie: adminToken },
       body: JSON.stringify({ username: 'ab', role: 'guest' }),
     });
     log('T17: 非法用户名创建失败', !res.ok, res.data.error);
@@ -207,7 +209,7 @@ async function runTests() {
       const tp = createdUsers.find(u => u.username === 'testguest').tempPassword;
       const res = await login('testguest', tp);
       log('T18: 普通用户临时密码登录', res.ok, res.ok ? `mustChangePassword=${res.data.mustChangePassword}` : res.data.error);
-      if (res.ok) guestToken = res.data.token;
+      if (res.ok) guestToken = res.sessionCookie;
     } else {
       log('T18: 普通用户临时密码登录', false, '未创建用户');
     }
@@ -218,13 +220,13 @@ async function runTests() {
     if (guestToken) {
       const res = await api('/api/auth/change-password', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${guestToken}` },
+        headers: { Cookie: guestToken },
         body: JSON.stringify({ newPassword: 'Guest@2026!' }),
       });
       log('T19: 普通用户修改密码', res.ok, res.ok ? 'success' : res.data.error);
       if (res.ok) {
         const relogin = await login('testguest', 'Guest@2026!');
-        if (relogin.ok) guestToken = relogin.data.token;
+        if (relogin.ok) guestToken = relogin.sessionCookie;
       }
     } else {
       log('T19: 普通用户修改密码', false, '无 token');
@@ -234,7 +236,7 @@ async function runTests() {
   // T20: 普通用户不能访问管理接口
   {
     const res = await api('/api/admin/users', {
-      headers: { Authorization: `Bearer ${guestToken}` },
+      headers: { Cookie: guestToken },
     });
     log('T20: 普通用户不能访问管理接口', res.status === 403, `status=${res.status}`);
   }
@@ -248,7 +250,7 @@ async function runTests() {
   // T22: 无效 token 不能访问管理接口
   {
     const res = await api('/api/admin/users', {
-      headers: { Authorization: 'Bearer invalidtoken123' },
+      headers: { Cookie: 've-session=invalid-session' },
     });
     log('T22: 无效 token 不能访问管理接口', res.status === 401, `status=${res.status}`);
   }
@@ -260,7 +262,7 @@ async function runTests() {
   {
     const res = await api('/api/admin/users', {
       method: 'PUT',
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Cookie: adminToken },
       body: JSON.stringify({ action: 'changeRole', username: 'testguest', newRole: 'admin' }),
     });
     if (res.ok) {
@@ -276,7 +278,7 @@ async function runTests() {
   {
     const res = await api('/api/admin/users', {
       method: 'PUT',
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Cookie: adminToken },
       body: JSON.stringify({ action: 'changeRole', username: 'testguest', newRole: 'guest' }),
     });
     if (res.ok) {
@@ -292,7 +294,7 @@ async function runTests() {
   {
     const res = await api('/api/admin/users', {
       method: 'PUT',
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Cookie: adminToken },
       body: JSON.stringify({ action: 'toggleDisabled', username: 'testguest' }),
     });
     if (res.ok && res.data.disabled) {
@@ -308,7 +310,7 @@ async function runTests() {
   {
     const res = await api('/api/admin/users', {
       method: 'PUT',
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Cookie: adminToken },
       body: JSON.stringify({ action: 'toggleDisabled', username: 'testguest' }),
     });
     log('T26: 启用用户', res.ok && !res.data.disabled, `disabled=${res.data.disabled}`);
@@ -317,11 +319,11 @@ async function runTests() {
   // T27: 重置密码后 session 失效
   {
     const relogin = await login('testguest', 'Guest@2026!');
-    if (relogin.ok) guestToken = relogin.data.token;
+    if (relogin.ok) guestToken = relogin.sessionCookie;
 
     const res = await api('/api/admin/users', {
       method: 'PUT',
-      headers: { Authorization: `Bearer ${adminToken}` },
+      headers: { Cookie: adminToken },
       body: JSON.stringify({ username: 'testguest' }),
     });
     if (res.ok) {
@@ -344,32 +346,38 @@ async function runTests() {
     if (firstLogin.ok) {
       await api('/api/auth/change-password', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${firstLogin.data.token}` },
+        headers: { Cookie: firstLogin.sessionCookie },
         body: JSON.stringify({ newPassword: testadmin2Password }),
       });
       await api('/api/auth/logout', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${firstLogin.data.token}` },
+        headers: { Cookie: firstLogin.sessionCookie },
       });
     }
 
     const sessions = [];
     for (let i = 0; i < 3; i++) {
       const res = await login('testadmin2', testadmin2Password);
-      if (res.ok) sessions.push(res.data.token);
+      if (res.ok) sessions.push(res.sessionCookie);
     }
     log('T28: 创建3个终端成功', sessions.length === 3, `sessions=${sessions.length}`);
 
     const res4 = await login('testadmin2', testadmin2Password);
-    log('T29: 第4个终端被拒绝', !res4.ok && res4.status === 403, res4.data.error);
+    const oldest = sessions[0] ? await verify(sessions[0]) : null;
+    log('T29: 第4个终端登录并淘汰最早会话', res4.ok && oldest?.data.valid === false);
 
-    // 清理：踢出一个 session
-    if (sessions.length > 0) {
-      await api('/api/admin/users', {
+    const active = await api('/api/admin/users?tab=sessions', { headers: { Cookie: adminToken } });
+    const target = active.data.sessions?.find(session => session.code === 'testadmin2');
+    if (target?.id) {
+      const kicked = await api('/api/admin/users', {
         method: 'PUT',
-        headers: { Authorization: `Bearer ${adminToken}` },
-        body: JSON.stringify({ action: 'kickSession', token: sessions[0] }),
+        headers: { Cookie: adminToken },
+        body: JSON.stringify({ action: 'kickSession', sessionId: target.id }),
       });
+      const remaining = await api('/api/admin/users?tab=sessions', { headers: { Cookie: adminToken } });
+      log('T29b: 管理员用会话 ID 撤销登录', kicked.data.kicked && !remaining.data.sessions?.some(session => session.id === target.id));
+    } else {
+      log('T29b: 管理员用会话 ID 撤销登录', false);
     }
   }
 
@@ -380,7 +388,7 @@ async function runTests() {
   {
     const res = await api('/api/admin/users', {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      headers: { Cookie: adminToken, 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'admin' }),
     });
     log('T30: 不能删除 admin', !res.ok, res.data.error);
@@ -390,7 +398,7 @@ async function runTests() {
   {
     const res = await api('/api/admin/users', {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      headers: { Cookie: adminToken, 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'admin' }),
     });
     log('T31: 不能删除自己', !res.ok, res.data.error);
@@ -401,19 +409,19 @@ async function runTests() {
     const relogin = await login('testguest', createdUsers.find(u => u.username === 'testguest')?.tempPassword || '');
     let delToken = '';
     if (relogin.ok) {
-      delToken = relogin.data.token;
+      delToken = relogin.sessionCookie;
       await api('/api/auth/change-password', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${delToken}` },
+        headers: { Cookie: delToken },
         body: JSON.stringify({ newPassword: 'ToDelete@2026!' }),
       });
       const relogin2 = await login('testguest', 'ToDelete@2026!');
-      if (relogin2.ok) delToken = relogin2.data.token;
+      if (relogin2.ok) delToken = relogin2.sessionCookie;
     }
 
     const res = await api('/api/admin/users', {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+      headers: { Cookie: adminToken, 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: 'testguest' }),
     });
     if (res.ok && delToken) {
@@ -431,10 +439,10 @@ async function runTests() {
   {
     const relogin = await login('testadmin2', 'TestAdmin2@2026!');
     if (relogin.ok) {
-      const logoutToken = relogin.data.token;
+      const logoutToken = relogin.sessionCookie;
       await api('/api/auth/logout', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${logoutToken}` },
+        headers: { Cookie: logoutToken },
       });
       const verifyRes = await verify(logoutToken);
       log('T33: 退出登录后 token 失效', !verifyRes.data.valid, `valid=${verifyRes.data.valid}`);
@@ -447,7 +455,7 @@ async function runTests() {
   console.log('\n🧹 清理测试数据...');
   await api('/api/admin/users', {
     method: 'DELETE',
-    headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
+    headers: { Cookie: adminToken, 'Content-Type': 'application/json' },
     body: JSON.stringify({ username: 'testadmin2' }),
   });
 

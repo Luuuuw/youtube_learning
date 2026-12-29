@@ -5,7 +5,7 @@
 //
 // 环境变量（可选）：
 //   BACKUP_BASE_URL  服务地址，默认 https://vibe-english.onrender.com
-//   ADMIN_TOKEN      已有 admin session token（提供则跳过登录）
+//   ADMIN_TOKEN      已有新版 admin 会话 Cookie 的值（提供则跳过登录）
 //   ADMIN_USER       管理员用户名，默认 admin
 //   ADMIN_PASS       管理员密码（缺省时交互式提示输入）
 //   BACKUP_DIR       备份输出目录，默认 backups/
@@ -23,27 +23,44 @@ function prompt(q) {
 }
 
 async function main() {
-  let token = process.env.ADMIN_TOKEN;
-  if (!token) {
+  const origin = new URL(BASE).origin;
+  let cookie = process.env.ADMIN_TOKEN ? `ve-session=${process.env.ADMIN_TOKEN}` : '';
+  let ownsSession = false;
+  if (!cookie) {
     let pass = process.env.ADMIN_PASS;
     if (!pass) pass = await prompt(`管理员 ${ADMIN_USER} 的密码: `);
-    const res = await fetch(`${BASE}/api/auth/login`, {
+    const login = await fetch(`${BASE}/api/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      redirect: 'error',
+      headers: { 'Content-Type': 'application/json', Origin: origin },
       body: JSON.stringify({ username: ADMIN_USER, password: pass }),
     });
-    const data = await res.json();
-    if (!res.ok || !data.token) {
-      console.error('[backup] 登录失败:', data?.error || `HTTP ${res.status}`);
-      process.exit(1);
-    }
-    token = data.token;
+    const data = await login.json();
+    cookie = (login.headers.getSetCookie?.() ?? [login.headers.get('set-cookie') ?? ''])
+      .find(value => value.startsWith('ve-session='))?.split(';', 1)[0] ?? '';
+    if (!login.ok || !cookie) throw new Error(data?.error || `HTTP ${login.status}`);
+    ownsSession = true;
   }
 
-  const res = await fetch(`${BASE}/api/admin/backup`, {
-    headers: { Authorization: `Bearer ${token}` },
-  });
+  let res;
+  try {
+    res = await fetch(`${BASE}/api/admin/backup`, {
+      redirect: 'error',
+      headers: { Cookie: cookie },
+    });
+  } finally {
+    if (ownsSession) {
+      await fetch(`${BASE}/api/auth/logout`, {
+        method: 'POST',
+        redirect: 'error',
+        headers: { Cookie: cookie, Origin: origin },
+      }).catch(() => {});
+    }
+  }
   if (!res.ok) {
+    if (res.status === 401 && !ownsSession) {
+      throw new Error('ADMIN_TOKEN 已过期或是旧版令牌。请改用 ADMIN_USER 和 ADMIN_PASS 登录。');
+    }
     console.error('[backup] 拉取失败: HTTP', res.status);
     process.exit(1);
   }

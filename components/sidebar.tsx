@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -64,10 +65,7 @@ export default function Sidebar({
     let cancelled = false;
     async function load() {
       try {
-        const token = localStorage.getItem('ve-session-token');
-        const res = await fetch('/api/flashcards/stats', {
-          headers: token ? { Authorization: `Bearer ${token}` } : {},
-        });
+        const res = await authFetch('/api/flashcards/stats');
         if (!res.ok || cancelled) return;
         const data = await res.json();
         if (cancelled) return;

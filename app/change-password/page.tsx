@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { Lock, Loader2, CheckCircle2, XCircle, Eye, EyeOff, ArrowLeft } from 'lucide-react';
@@ -42,12 +43,11 @@ export default function ChangePasswordPage() {
     if (!matchConfirm) { setError('两次输入的密码不一致'); return; }
     setLoading(true);
     try {
-      const token = localStorage.getItem('ve-session-token') || '';
       const body: { newPassword: string; oldPassword?: string } = { newPassword };
       if (!isForced) body.oldPassword = oldPassword;
-      const res = await fetch('/api/auth/change-password', {
+      const res = await authFetch('/api/auth/change-password', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
       });
       const data = await res.json();

@@ -1,5 +1,6 @@
 'use client';
 
+import { authFetch } from '@/lib/auth-fetch';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, AlertTriangle, ArrowLeft } from 'lucide-react';
 import FlashcardReview from '@/components/flashcard-review';
@@ -41,11 +42,6 @@ const DIM_META: { key: Dimension; label: string }[] = [
   { key: 'sentence', label: '句型' },
 ];
 
-function getAuthHeaders(): Record<string, string> {
-  const token = typeof window !== 'undefined' ? localStorage.getItem('ve-session-token') : '';
-  return token ? { Authorization: `Bearer ${token}` } : {};
-}
-
 function isDue(state: CardWithState['state']): boolean {
   if (!state) return true; // 新卡也算到期
   const dueDate = state.nextReview || state.due;
@@ -69,7 +65,7 @@ export default function VideoFlashcardsClient({ videoId }: Props) {
     setErr(null);
     try {
       const qs = new URLSearchParams({ videoId });
-      const r = await fetch(`/api/flashcards?${qs.toString()}`, { headers: getAuthHeaders() });
+      const r = await authFetch(`/api/flashcards?${qs.toString()}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const data = await r.json();
       setCards(data.cards || []);

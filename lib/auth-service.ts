@@ -17,7 +17,7 @@ export class AuthService {
     }
 
     const age = Date.now() - session.createdAt;
-    if (age > AUTH_CONSTANTS.SESSION_EXPIRY_MS) {
+    if (age >= AUTH_CONSTANTS.SESSION_EXPIRY_MS) {
       return { valid: false, session, shouldDelete: true };
     }
 
@@ -29,6 +29,35 @@ export class AuthService {
     session.role = user.role;
     session.mustChangePassword = user.mustChangePassword;
     return { valid: true, session, shouldDelete: false };
+  }
+
+  static rotateLegacySession(token: string): { token: string; session: AuthSession } | null {
+    const result = AuthService.validateSession(token);
+    const legacy = result.session;
+    if (!result.valid || !legacy || legacy.cookieAuth) {
+      if (result.shouldDelete) AuthService.cleanupInvalidSession(token);
+      return null;
+    }
+
+    const nextToken = AuthService.generateToken();
+    const session: AuthSession = {
+      id: legacy.id ?? randomUUID(),
+      cookieAuth: true,
+      createdAt: Date.now(),
+      code: legacy.code,
+      role: legacy.role,
+      mustChangePassword: legacy.mustChangePassword,
+    };
+    authSessions.delete(token);
+    authSessions.set(nextToken, session);
+    try {
+      persistSessions(true);
+    } catch (error) {
+      authSessions.delete(nextToken);
+      authSessions.set(token, legacy);
+      throw error;
+    }
+    return { token: nextToken, session };
   }
 
   static listActiveSessions() {
@@ -49,22 +78,22 @@ export class AuthService {
   static revokeSession(id: string): boolean {
     for (const [token, session] of Array.from(authSessions)) {
       if (session.id !== id) continue;
-      authSessions.delete(token);
-      try {
-        persistSessions(true);
-      } catch (error) {
-        authSessions.set(token, session);
-        throw error;
-      }
-      return true;
+      return AuthService.cleanupInvalidSession(token, true);
     }
     return false;
   }
 
-  static cleanupInvalidSession(token: string): boolean {
-    const deleted = authSessions.delete(token);
-    persistSessions();
-    return deleted;
+  static cleanupInvalidSession(token: string, immediate = false): boolean {
+    const session = authSessions.get(token);
+    if (!session) return false;
+    authSessions.delete(token);
+    try {
+      persistSessions(immediate);
+    } catch (error) {
+      authSessions.set(token, session);
+      throw error;
+    }
+    return true;
   }
 
   static shouldRefreshSession(session: AuthSession): boolean {
@@ -73,8 +102,14 @@ export class AuthService {
   }
 
   static refreshSession(session: AuthSession): void {
+    const previous = session.createdAt;
     session.createdAt = Date.now();
-    persistSessions();
+    try {
+      persistSessions(true);
+    } catch (error) {
+      session.createdAt = previous;
+      throw error;
+    }
   }
 
   static cleanExpiredSessions(): void {

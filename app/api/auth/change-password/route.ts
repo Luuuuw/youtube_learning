@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifyAuth, unauthorizedResponse } from '@/lib/auth-middleware';
-import authSessions, { persistSessions } from '@/lib/auth-sessions';
 import { changePassword } from '@/lib/user-db';
 
 export async function POST(req: NextRequest) {
@@ -19,11 +18,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: '旧密码格式错误' }, { status: 400 });
     }
 
-    const authHeader = req.headers.get('authorization');
-    const token = authHeader!.replace('Bearer ', '');
-    const session = authSessions.get(token);
-
-    const isForcedChange = session?.mustChangePassword === true;
+    const isForcedChange = auth.mustChangePassword === true;
 
     if (!isForcedChange && !oldPassword) {
       return NextResponse.json({ error: '请输入旧密码' }, { status: 400 });
@@ -32,10 +27,6 @@ export async function POST(req: NextRequest) {
     const result = changePassword(auth.code!, newPassword, isForcedChange ? undefined : oldPassword);
     if (!result.success) {
       return NextResponse.json({ error: result.error }, { status: 400 });
-    }
-    if (session) {
-      session.mustChangePassword = false;
-      persistSessions();
     }
     return NextResponse.json({ success: true });
   } catch (e: unknown) {
