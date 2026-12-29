@@ -12,11 +12,12 @@ export const dynamic = 'force-dynamic';
 export default async function VideoPage({
   params,
 }: {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 }) {
   const auth = await checkPageAuth();
   if (!auth.authenticated) redirect('/login');
-  const videoData = getVideoById(params.id);
+  const { id } = await params;
+  const videoData = getVideoById(id);
 
   if (!videoData) {
     return (

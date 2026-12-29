@@ -91,7 +91,7 @@
 
 ### 环境要求
 
-- Node.js 18+
+- Node.js 22.12+
 - Python 3.8+（用于下载视频）
 - Windows / macOS / Linux
 

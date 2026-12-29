@@ -7,9 +7,10 @@ export const dynamic = 'force-dynamic';
 export default async function VideoFlashcardsPage({
   params,
 }: {
-  params: { videoId: string };
+  params: Promise<{ videoId: string }>;
 }) {
   const auth = await checkPageAuth();
   if (!auth.authenticated) redirect('/login');
-  return <VideoFlashcardsClient videoId={params.videoId} />;
+  const { videoId } = await params;
+  return <VideoFlashcardsClient videoId={videoId} />;
 }

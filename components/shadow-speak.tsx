@@ -34,7 +34,7 @@ interface ShadowSpeakProps {
   open: boolean;
   onClose: () => void;
   subtitles: Subtitle[];
-  videoRef?: React.RefObject<HTMLVideoElement>;
+  videoRef?: React.RefObject<HTMLVideoElement | null>;
   videoUrl: string;
   videoId?: string;
   isAdmin?: boolean;

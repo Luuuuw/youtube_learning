@@ -30,7 +30,7 @@ interface VideoQuizProps {
   onClose: () => void;
   videoId: string;
   videoUrl: string;
-  videoRef?: React.RefObject<HTMLVideoElement>;
+  videoRef?: React.RefObject<HTMLVideoElement | null>;
 }
 
 const DIFFICULTY_CONFIG = {

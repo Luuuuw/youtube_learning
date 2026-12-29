@@ -39,7 +39,7 @@ interface SubtitlePanelProps {
   autoScroll?: boolean;
   highlightWords?: boolean;
   isAdmin?: boolean;
-  videoRef?: React.RefObject<HTMLVideoElement>;
+  videoRef?: React.RefObject<HTMLVideoElement | null>;
   subtitleOffset?: number;
 }
 

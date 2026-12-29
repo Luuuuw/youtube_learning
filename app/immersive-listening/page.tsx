@@ -5,11 +5,12 @@ import { checkPageAuth } from '@/lib/auth-check';
 import ImmersiveLesson from './lesson';
 import { lessons } from './lessons';
 
-export default async function ImmersiveListeningPage({ searchParams }: { searchParams: { lesson?: string } }) {
+export default async function ImmersiveListeningPage({ searchParams }: { searchParams: Promise<{ lesson?: string | string[] }> }) {
   const auth = await checkPageAuth();
   if (!auth.authenticated || !auth.username) redirect('/login');
 
-  const lesson = lessons.find(entry => entry.slug === searchParams.lesson);
+  const { lesson: slug } = await searchParams;
+  const lesson = lessons.find(entry => entry.slug === slug);
   if (lesson) return <ImmersiveLesson key={lesson.slug} account={auth.username} lesson={lesson} />;
 
   return (

@@ -10,12 +10,13 @@ const VALID_VIDEO_ID = /^[a-zA-Z0-9_-]+$/;
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   const auth = verifyAuth(request);
   if (!auth.valid) return unauthorizedResponse();
   try {
-    const video = getVideoById(params.id);
+    const { id } = await params;
+    const video = getVideoById(id);
     if (!video) {
       return NextResponse.json({ error: 'Video not found' }, { status: 404 });
     }
@@ -27,12 +28,12 @@ export async function GET(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   const admin = verifyAdmin(request);
   if (!admin.valid) return admin.response;
 
-  const { id } = params;
+  const { id } = await params;
 
   if (!VALID_VIDEO_ID.test(id)) {
     return NextResponse.json({ error: '无效的视频ID' }, { status: 400 });

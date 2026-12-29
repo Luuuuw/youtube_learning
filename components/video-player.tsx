@@ -20,7 +20,7 @@ interface VideoPlayerProps {
   subtitles: Subtitle[];
   onTimeUpdate?: (currentTime: number) => void;
   onSeek?: (time: number) => void;
-  videoRef?: React.RefObject<HTMLVideoElement>;
+  videoRef?: React.RefObject<HTMLVideoElement | null>;
   blindMode?: boolean;
   subtitleOffset?: number;
 }
