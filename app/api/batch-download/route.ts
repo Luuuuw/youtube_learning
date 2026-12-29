@@ -1,22 +1,11 @@
+import { verifyAdmin } from '@/lib/auth-middleware';
 import { NextRequest, NextResponse } from 'next/server';
 import { spawn } from 'child_process';
 import path from 'path';
 import fs from 'fs';
 import { revalidatePath } from 'next/cache';
-import authSessions from '@/lib/auth-sessions';
 
 const PROGRESS_FILE = path.join(process.cwd(), 'download-progress.json');
-
-function verifyAdmin(req: NextRequest): boolean {
-  const authHeader = req.headers.get('authorization');
-  if (!authHeader) return false;
-  const token = authHeader.replace('Bearer ', '');
-  const session = authSessions.get(token);
-  if (!session) return false;
-  const age = Date.now() - session.createdAt;
-  if (age > 7 * 24 * 60 * 60 * 1000) return false;
-  return session.role === 'admin';
-}
 
 function getProgress() {
   if (!fs.existsSync(PROGRESS_FILE)) {
@@ -56,9 +45,8 @@ function setProgress(progress: any) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!verifyAdmin(req)) {
-    return NextResponse.json({ error: '需要管理员权限' }, { status: 403 });
-  }
+  const admin = verifyAdmin(req);
+  if (!admin.valid) return admin.response;
 
   try {
     const { urls } = await req.json();

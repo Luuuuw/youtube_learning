@@ -1,5 +1,7 @@
 'use client';
 
+import { useAuth } from '@/lib/auth-context';
+
 import { useState, useCallback, useRef, useEffect } from 'react';
 import {
   X, ChevronRight, ChevronLeft, CheckCircle2, XCircle, Mic, MicOff,
@@ -27,9 +29,7 @@ interface VideoQuizProps {
   open: boolean;
   onClose: () => void;
   videoId: string;
-  videoTitle: string;
   videoUrl: string;
-  subtitles: { id: number; text: string; startTime: number; endTime: number }[];
   videoRef?: React.RefObject<HTMLVideoElement>;
 }
 
@@ -125,7 +125,8 @@ function QuizClipPlayer({ src, start, end }: { src: string; start: number; end: 
   );
 }
 
-export default function VideoQuiz({ open, onClose, videoId, videoTitle, videoUrl, subtitles, videoRef }: VideoQuizProps) {
+export default function VideoQuiz({ open, onClose, videoId, videoUrl, videoRef }: VideoQuizProps) {
+  const { role } = useAuth();
   const [questions, setQuestions] = useState<QuizQuestion[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -159,28 +160,21 @@ export default function VideoQuiz({ open, onClose, videoId, videoTitle, videoUrl
         'Content-Type': 'application/json',
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       };
-      await fetch('/api/quiz/generate', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          videoId,
-          title: videoTitle,
-          subtitles: subtitles.slice(0, 80).map(s => ({
-            id: s.id,
-            text: s.text,
-            startTime: s.startTime,
-            endTime: s.endTime,
-          })),
-        }),
-      }).then(async r => {
-        if (!r.ok) throw new Error((await r.json()).error || '生成题库失败');
-      });
-
-      const drawRes = await fetch('/api/quiz/draw', {
+      const draw = () => fetch('/api/quiz/draw', {
         method: 'POST',
         headers,
         body: JSON.stringify({ videoId, count: 6, stars }),
       });
+      let drawRes = await draw();
+      if (drawRes.status === 404 && role === 'admin') {
+        const generated = await fetch('/api/quiz/generate', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ videoId }),
+        });
+        if (!generated.ok) throw new Error((await generated.json()).error || '生成题库失败');
+        drawRes = await draw();
+      }
       const data = await drawRes.json();
       if (!drawRes.ok) throw new Error(data.error || '抽题失败');
       setQuestions(data.questions);
@@ -190,7 +184,7 @@ export default function VideoQuiz({ open, onClose, videoId, videoTitle, videoUrl
     } finally {
       setLoading(false);
     }
-  }, [videoId, videoTitle, subtitles]);
+  }, [videoId, role]);
 
   useEffect(() => {
     if (!open) return;

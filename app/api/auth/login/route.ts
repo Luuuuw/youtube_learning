@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import authSessions, { persistSessions, checkRateLimit, recordFailedAttempt, clearFailedAttempts } from '@/lib/auth-sessions';
 import { authenticateUser, initAdminIfEmpty, addLoginLog, markExpiredTempPasswords } from '@/lib/user-db';
@@ -57,6 +58,7 @@ export async function POST(req: NextRequest) {
 
     const token = AuthService.generateToken();
     authSessions.set(token, {
+      id: randomUUID(),
       createdAt: Date.now(),
       code: resolvedUsername,
       role: result.user.role,

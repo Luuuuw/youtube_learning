@@ -669,9 +669,7 @@ export default function VideoLearningPage({
         open={quizOpen}
         onClose={() => setQuizOpen(false)}
         videoId={id}
-        videoTitle={title}
         videoUrl={videoUrl}
-        subtitles={subtitles.map(s => ({ id: s.id, text: s.text, startTime: s.startTime, endTime: s.endTime }))}
         videoRef={videoRef}
       />
 

@@ -1,27 +1,15 @@
+import { verifyAdmin } from '@/lib/auth-middleware';
 import { NextRequest, NextResponse } from 'next/server';
 import { translateSubtitlesForVideo, getVideosNeedingTranslation } from '@/lib/translate';
 import { parseVtt } from '@/lib/vtt-parser';
 import fs from 'fs';
 import path from 'path';
-import authSessions from '@/lib/auth-sessions';
 
 const CONTENT_DIR = path.join(process.cwd(), 'public', 'content');
 
-function verifyAdmin(req: NextRequest): boolean {
-  const authHeader = req.headers.get('authorization');
-  if (!authHeader) return false;
-  const token = authHeader.replace('Bearer ', '');
-  const session = authSessions.get(token);
-  if (!session) return false;
-  const age = Date.now() - session.createdAt;
-  if (age > 7 * 24 * 60 * 60 * 1000) return false;
-  return session.role === 'admin';
-}
-
 export async function POST(req: NextRequest) {
-  if (!verifyAdmin(req)) {
-    return NextResponse.json({ error: '需要管理员权限' }, { status: 403 });
-  }
+  const admin = verifyAdmin(req);
+  if (!admin.valid) return admin.response;
   try {
     const videos = getVideosNeedingTranslation();
     const toTranslate = videos.filter((v) => v.hasEn && !v.hasZh);
@@ -67,9 +55,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
-  if (!verifyAdmin(req)) {
-    return NextResponse.json({ error: '需要管理员权限' }, { status: 403 });
-  }
+  const admin = verifyAdmin(req);
+  if (!admin.valid) return admin.response;
   const videos = getVideosNeedingTranslation();
   const toTranslate = videos.filter((v) => v.hasEn && !v.hasZh);
   return NextResponse.json({

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import authSessions, { persistSessions, type AuthSession } from '@/lib/auth-sessions';
 import { getUserByUsername } from '@/lib/user-db';
 import { AUTH_CONSTANTS } from '@/lib/auth-constants';
@@ -25,7 +26,39 @@ export class AuthService {
       return { valid: false, session, shouldDelete: true };
     }
 
+    session.role = user.role;
+    session.mustChangePassword = user.mustChangePassword;
     return { valid: true, session, shouldDelete: false };
+  }
+
+  static listActiveSessions() {
+    const sessions: { id: string; code: string; role: AuthSession['role']; createdAt: number }[] = [];
+    let migrated = false;
+    for (const [token, session] of Array.from(authSessions)) {
+      if (!AuthService.validateSession(token).valid) continue;
+      if (!session.id) {
+        session.id = randomUUID();
+        migrated = true;
+      }
+      sessions.push({ id: session.id, code: session.code, role: session.role, createdAt: session.createdAt });
+    }
+    if (migrated) persistSessions(true);
+    return sessions;
+  }
+
+  static revokeSession(id: string): boolean {
+    for (const [token, session] of Array.from(authSessions)) {
+      if (session.id !== id) continue;
+      authSessions.delete(token);
+      try {
+        persistSessions(true);
+      } catch (error) {
+        authSessions.set(token, session);
+        throw error;
+      }
+      return true;
+    }
+    return false;
   }
 
   static cleanupInvalidSession(token: string): boolean {

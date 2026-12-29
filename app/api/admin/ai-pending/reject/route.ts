@@ -1,11 +1,11 @@
 // POST /api/admin/ai-pending/reject body {ids: string[], reason?: string}
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAdmin, forbiddenResponse } from '@/lib/auth-middleware';
+import { verifyAdmin } from '@/lib/auth-middleware';
 import { rejectPendingProposal } from '@/lib/safe-ai-write';
 
 export async function POST(req: NextRequest) {
   const auth = verifyAdmin(req);
-  if (!auth.valid) return forbiddenResponse();
+  if (!auth.valid) return auth.response;
 
   let body: { ids?: unknown; reason?: unknown };
   try { body = await req.json(); } catch { return NextResponse.json({ error: '无效 JSON' }, { status: 400 }); }

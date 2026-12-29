@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
-import authSessions from '@/lib/auth-sessions';
-import { verifyAuth, unauthorizedResponse, verifyAdmin, forbiddenResponse } from '@/lib/auth-middleware';
+import { verifyAuth, unauthorizedResponse, verifyAdmin } from '@/lib/auth-middleware';
 import { DATA_DIR } from '@/lib/data-dir';
 
 const FILE = path.join(DATA_DIR, 'announcement.json');
@@ -29,13 +28,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  const token = req.headers.get('authorization')?.replace('Bearer ', '');
-  if (!token) return NextResponse.json({ error: '未登录' }, { status: 401 });
-
-  const session = authSessions.get(token);
-  if (!session || session.role !== 'admin') {
-    return NextResponse.json({ error: '仅管理员可编辑' }, { status: 403 });
-  }
+  const admin = verifyAdmin(req);
+  if (!admin.valid) return admin.response;
 
   try {
     const body = await req.json();
@@ -47,7 +41,7 @@ export async function PUT(req: NextRequest) {
     const data = {
       content: content.trim(),
       updatedAt: new Date().toISOString(),
-      updatedBy: session.code,
+      updatedBy: admin.code,
     };
     writeAnnouncement(data);
     return NextResponse.json({ success: true, announcement: data });

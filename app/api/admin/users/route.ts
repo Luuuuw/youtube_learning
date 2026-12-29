@@ -1,29 +1,16 @@
+import { verifyAdmin } from '@/lib/auth-middleware';
 import { NextRequest, NextResponse } from 'next/server';
-import authSessions, { persistSessions, updateUserSessionsRole, invalidateUserSessions } from '@/lib/auth-sessions';
+import { updateUserSessionsRole, invalidateUserSessions } from '@/lib/auth-sessions';
+import { AuthService } from '@/lib/auth-service';
 import { createUser, getAllUsers, getIssuanceLogs, resetUserPassword, deleteUser, updateUserRole, toggleUserDisabled, batchCreateUsers, getAuditLogs, getLoginLogs } from '@/lib/user-db';
 
-function checkAdmin(req: NextRequest): { authorized: boolean; username?: string; error?: NextResponse } {
-  const authHeader = req.headers.get('authorization');
-  if (!authHeader) return { authorized: false, error: NextResponse.json({ error: '请先登录' }, { status: 401 }) };
-  const token = authHeader.replace('Bearer ', '');
-  const session = authSessions.get(token);
-  if (!session) return { authorized: false, error: NextResponse.json({ error: '请先登录' }, { status: 401 }) };
-  if (session.role !== 'admin') return { authorized: false, error: NextResponse.json({ error: '无权限' }, { status: 403 }) };
-  return { authorized: true, username: session.code };
-}
-
 export async function GET(req: NextRequest) {
-  const check = checkAdmin(req);
-  if (!check.authorized) return check.error!;
+  const admin = verifyAdmin(req);
+  if (!admin.valid) return admin.response;
 
   const url = new URL(req.url);
   const search = url.searchParams.get('search') || '';
   const tab = url.searchParams.get('tab') || 'users';
-
-  const onlineSessions: { token: string; code: string; role: string; createdAt: number }[] = [];
-  authSessions.forEach((session, token) => {
-    onlineSessions.push({ token, code: session.code, role: session.role, createdAt: session.createdAt });
-  });
 
   if (tab === 'audit') {
     return NextResponse.json({ auditLogs: getAuditLogs(200) });
@@ -32,7 +19,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ loginLogs: getLoginLogs(200) });
   }
   if (tab === 'sessions') {
-    return NextResponse.json({ sessions: onlineSessions });
+    return NextResponse.json({ sessions: AuthService.listActiveSessions() }, { headers: { 'Cache-Control': 'no-store' } });
   }
 
   let users = getAllUsers().map(u => ({
@@ -60,18 +47,17 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     users,
     logs: getIssuanceLogs(),
-    sessions: onlineSessions,
   });
 }
 
 export async function POST(req: NextRequest) {
-  const check = checkAdmin(req);
-  if (!check.authorized) return check.error!;
+  const admin = verifyAdmin(req);
+  if (!admin.valid) return admin.response;
   try {
     const body = await req.json();
 
     if (body.batch && Array.isArray(body.usernames)) {
-      const results = batchCreateUsers(body.usernames, body.role === 'admin' ? 'admin' : 'guest', check.username!);
+      const results = batchCreateUsers(body.usernames, body.role === 'admin' ? 'admin' : 'guest', admin.code);
       return NextResponse.json({ success: true, batch: true, results: results.results });
     }
 
@@ -82,7 +68,7 @@ export async function POST(req: NextRequest) {
     if (!/^[a-zA-Z0-9_]{3,20}$/.test(username)) {
       return NextResponse.json({ error: '用户名需3-20位，仅限字母数字下划线' }, { status: 400 });
     }
-    const result = createUser(username, role === 'admin' ? 'admin' : 'guest', check.username!);
+    const result = createUser(username, role === 'admin' ? 'admin' : 'guest', admin.code);
     return NextResponse.json({ success: true, username: result.user.username, tempPassword: result.tempPassword });
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : '创建失败';
@@ -91,21 +77,21 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
-  const check = checkAdmin(req);
-  if (!check.authorized) return check.error!;
+  const admin = verifyAdmin(req);
+  if (!admin.valid) return admin.response;
   try {
     const body = await req.json();
     const { action } = body;
 
     if (action === 'changeRole') {
-      const result = updateUserRole(body.username, body.newRole, check.username!);
+      const result = updateUserRole(body.username, body.newRole, admin.code);
       if (!result.success) return NextResponse.json({ error: result.error }, { status: 400 });
       updateUserSessionsRole(body.username, body.newRole);
       return NextResponse.json({ success: true });
     }
 
     if (action === 'toggleDisabled') {
-      const result = toggleUserDisabled(body.username, check.username!);
+      const result = toggleUserDisabled(body.username, admin.code);
       if (!result.success) return NextResponse.json({ error: result.error }, { status: 400 });
       if (result.disabled) {
         invalidateUserSessions(body.username);
@@ -114,15 +100,14 @@ export async function PUT(req: NextRequest) {
     }
 
     if (action === 'kickSession') {
-      const token = body.token;
-      if (!token) return NextResponse.json({ error: '缺少 token' }, { status: 400 });
-      const deleted = authSessions.delete(token);
-      persistSessions();
-      return NextResponse.json({ success: true, kicked: deleted });
+      if (typeof body.sessionId !== 'string' || !body.sessionId) {
+        return NextResponse.json({ error: '缺少会话 ID' }, { status: 400 });
+      }
+      return NextResponse.json({ success: true, kicked: AuthService.revokeSession(body.sessionId) });
     }
 
     const { username } = body;
-    const result = resetUserPassword(username, check.username!);
+    const result = resetUserPassword(username, admin.code);
     if ('error' in result) {
       return NextResponse.json({ error: result.error }, { status: 400 });
     }
@@ -135,14 +120,14 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const check = checkAdmin(req);
-  if (!check.authorized) return check.error!;
+  const admin = verifyAdmin(req);
+  if (!admin.valid) return admin.response;
   try {
     const { username } = await req.json();
-    if (username === check.username) {
+    if (username === admin.code) {
       return NextResponse.json({ error: '不能删除自己' }, { status: 400 });
     }
-    const ok = deleteUser(username, check.username!);
+    const ok = deleteUser(username, admin.code);
     if (!ok) return NextResponse.json({ error: '不能删除 admin 账号或用户不存在' }, { status: 400 });
     invalidateUserSessions(username);
     return NextResponse.json({ success: true });

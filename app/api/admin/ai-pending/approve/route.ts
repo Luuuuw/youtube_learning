@@ -2,7 +2,7 @@
 // 对每个 pending proposal 触发 apply：按 targetFile 后缀决定 JSON / text 写盘
 import { NextRequest, NextResponse } from 'next/server';
 import path from 'path';
-import { verifyAdmin, forbiddenResponse } from '@/lib/auth-middleware';
+import { verifyAdmin } from '@/lib/auth-middleware';
 import { approvePendingProposal, type AiProposal } from '@/lib/safe-ai-write';
 import { atomicWriteJsonSync, atomicWriteTextSync } from '@/lib/atomic-write';
 
@@ -28,7 +28,7 @@ function applyProposal(p: AiProposal): void {
 
 export async function POST(req: NextRequest) {
   const auth = verifyAdmin(req);
-  if (!auth.valid) return forbiddenResponse();
+  if (!auth.valid) return auth.response;
 
   let body: { ids?: unknown };
   try { body = await req.json(); } catch { return NextResponse.json({ error: '无效 JSON' }, { status: 400 }); }

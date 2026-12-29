@@ -1,7 +1,7 @@
+import { verifyAdmin } from '@/lib/auth-middleware';
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
-import authSessions from '@/lib/auth-sessions';
 
 const PROGRESS_FILE = path.join(process.cwd(), 'download-progress.json');
 
@@ -23,17 +23,6 @@ export interface DownloadProgress {
   logs: string[];
   perVideo?: Record<string, VideoProgressItem>;
   updatedAt: string;
-}
-
-function verifyAdmin(req: NextRequest): boolean {
-  const authHeader = req.headers.get('authorization');
-  if (!authHeader) return false;
-  const token = authHeader.replace('Bearer ', '');
-  const session = authSessions.get(token);
-  if (!session) return false;
-  const age = Date.now() - session.createdAt;
-  if (age > 7 * 24 * 60 * 60 * 1000) return false;
-  return session.role === 'admin';
 }
 
 function getProgress(): DownloadProgress {
@@ -75,9 +64,8 @@ function setProgress(progress: DownloadProgress) {
 }
 
 export async function GET(req: NextRequest) {
-  if (!verifyAdmin(req)) {
-    return NextResponse.json({ error: '需要管理员权限' }, { status: 403 });
-  }
+  const admin = verifyAdmin(req);
+  if (!admin.valid) return admin.response;
   try {
     return NextResponse.json(getProgress());
   } catch (e: any) {
@@ -86,9 +74,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  if (!verifyAdmin(req)) {
-    return NextResponse.json({ error: '需要管理员权限' }, { status: 403 });
-  }
+  const admin = verifyAdmin(req);
+  if (!admin.valid) return admin.response;
 
   try {
     const body = await req.json();

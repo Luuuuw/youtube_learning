@@ -59,7 +59,7 @@ describe('AuthService.validateSession', () => {
 
   it('有效会话返回 valid=true', () => {
     authSessions.set('valid_token', { createdAt: Date.now(), code: 'active_user', role: 'admin' });
-    vi.mocked(getUserByUsername).mockReturnValue({ username: 'active_user', disabled: false } as any);
+    vi.mocked(getUserByUsername).mockReturnValue({ username: 'active_user', disabled: false, role: 'admin' } as any);
 
     const result = AuthService.validateSession('valid_token');
     expect(result.valid).toBe(true);
@@ -83,6 +83,27 @@ describe('AuthService.validateSession', () => {
 
     const result = AuthService.validateSession('almost_token');
     expect(result.valid).toBe(true);
+  });
+});
+
+describe('管理员会话列表及撤销', () => {
+  it('从账号读取当前角色并为旧会话生成独立引用', () => {
+    authSessions.set('old_bearer', { createdAt: Date.now(), code: 'member', role: 'admin' });
+    authSessions.set('disabled_bearer', { createdAt: Date.now(), code: 'disabled', role: 'admin' });
+    vi.mocked(getUserByUsername).mockImplementation(username => ({
+      username, role: 'guest', disabled: username === 'disabled',
+    }) as ReturnType<typeof getUserByUsername>);
+
+    const sessions = AuthService.listActiveSessions();
+    expect(sessions).toHaveLength(1);
+    expect(sessions[0]).toEqual({
+      id: expect.any(String), code: 'member', role: 'guest', createdAt: expect.any(Number),
+    });
+    expect(sessions[0].id).not.toBe('old_bearer');
+    expect(AuthService.listActiveSessions()[0].id).toBe(sessions[0].id);
+    expect(persistSessions).toHaveBeenCalledWith(true);
+    expect(AuthService.revokeSession(sessions[0].id)).toBe(true);
+    expect(AuthService.validateSession('old_bearer').valid).toBe(false);
   });
 });
 

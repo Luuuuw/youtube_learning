@@ -81,7 +81,21 @@ describe('verifyAuth', () => {
   });
 });
 
+function assertDenied(result: ReturnType<typeof verifyAdmin>, status: number) {
+  expect(result.valid).toBe(false);
+  if (result.valid) throw new Error('Expected admin authorization to be denied');
+  expect(result.response.status).toBe(status);
+}
+
 describe('verifyAdmin', () => {
+  it('要求修改临时密码的管理员暂不能使用后台', () => {
+    vi.mocked(AuthService.validateSession).mockReturnValue({
+      valid: true,
+      session: { createdAt: Date.now(), code: 'pending', role: 'admin', mustChangePassword: true },
+    });
+    assertDenied(verifyAdmin(mockRequest('Bearer pending_token')), 403);
+  });
+
   it('未认证时返回 invalid', () => {
     vi.mocked(AuthService.validateSession).mockReturnValue({
       valid: false,
@@ -89,7 +103,7 @@ describe('verifyAdmin', () => {
     });
 
     const result = verifyAdmin(mockRequest('Bearer some_token'));
-    expect(result.valid).toBe(false);
+    assertDenied(result, 401);
   });
 
   it('guest 角色返回 invalid', () => {
@@ -100,7 +114,7 @@ describe('verifyAdmin', () => {
     });
 
     const result = verifyAdmin(mockRequest('Bearer guest_token'));
-    expect(result.valid).toBe(false);
+    assertDenied(result, 403);
   });
 
   it('admin 角色返回 valid', () => {
@@ -111,8 +125,7 @@ describe('verifyAdmin', () => {
     });
 
     const result = verifyAdmin(mockRequest('Bearer admin_token'));
-    expect(result.valid).toBe(true);
-    expect(result.role).toBe('admin');
+    expect(result).toEqual({ valid: true, role: 'admin', code: 'admin1' });
   });
 });
 

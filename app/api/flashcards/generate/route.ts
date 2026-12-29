@@ -4,16 +4,13 @@
 //   落到 public/content/<videoId>/flashcards.json（草稿）。
 //   ⚠️ ~30-60s 走 DeepSeek，不做 streaming。
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAdmin, unauthorizedResponse, forbiddenResponse } from '@/lib/auth-middleware';
+import { verifyAdmin } from '@/lib/auth-middleware';
 import { generateFlashcards } from '@/lib/flashcard-gen';
 import { flashcardDb, SHARED_OWNER } from '@/lib/flashcard-db';
 
 export async function POST(req: NextRequest) {
   const auth = verifyAdmin(req);
-  if (!auth.valid) {
-    if (!auth.role) return unauthorizedResponse();
-    return forbiddenResponse();
-  }
+  if (!auth.valid) return auth.response;
 
   let body: { videoId?: string };
   try {

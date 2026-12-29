@@ -29,7 +29,7 @@ interface LogItem {
 }
 
 interface SessionItem {
-  token: string;
+  id: string;
   code: string;
   role: string;
   createdAt: number;
@@ -256,13 +256,13 @@ export default function AdminUserPanel({ open, onClose }: { open: boolean; onClo
     }
   };
 
-  const handleKickSession = async (sessionToken: string) => {
+  const handleKickSession = async (sessionId: string) => {
     try {
       const token = localStorage.getItem('ve-session-token') || '';
       const res = await fetch('/api/admin/users', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ action: 'kickSession', token: sessionToken }),
+        body: JSON.stringify({ action: 'kickSession', sessionId }),
       });
       const data = await res.json();
       if (data.success) {
@@ -490,7 +490,7 @@ export default function AdminUserPanel({ open, onClose }: { open: boolean; onClo
               {sessions.length === 0 ? (
                 <p className="text-center text-sm text-muted-foreground py-8">暂无在线终端</p>
               ) : sessions.map(s => (
-                <div key={s.token} className="flex items-center gap-3 p-3 rounded-xl bg-muted/30">
+                <div key={s.id} className="flex items-center gap-3 p-3 rounded-xl bg-muted/30">
                   <Monitor className="h-4 w-4 text-muted-foreground" />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2">
@@ -500,10 +500,10 @@ export default function AdminUserPanel({ open, onClose }: { open: boolean; onClo
                       }`}>{s.role === 'admin' ? '管理员' : '用户'}</span>
                     </div>
                     <div className="text-xs text-muted-foreground mt-0.5">
-                      登录于 {new Date(s.createdAt).toLocaleString('zh-CN')} · {s.token.slice(0, 8)}...
+                      登录于 {new Date(s.createdAt).toLocaleString('zh-CN')} · {s.id.slice(0, 8)}...
                     </div>
                   </div>
-                  <button onClick={() => handleKickSession(s.token)} className="px-2.5 py-1 rounded-lg text-xs text-red-500 hover:bg-red-500/10 transition-colors">
+                  <button onClick={() => handleKickSession(s.id)} className="px-2.5 py-1 rounded-lg text-xs text-red-500 hover:bg-red-500/10 transition-colors">
                     踢出
                   </button>
                 </div>

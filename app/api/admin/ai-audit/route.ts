@@ -1,11 +1,11 @@
 // GET /api/admin/ai-audit?proposalId=&action=&limit=
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAdmin, forbiddenResponse } from '@/lib/auth-middleware';
+import { verifyAdmin } from '@/lib/auth-middleware';
 import { listAudit, type AuditEntry } from '@/lib/ai-audit-log';
 
 export async function GET(req: NextRequest) {
   const auth = verifyAdmin(req);
-  if (!auth.valid) return forbiddenResponse();
+  if (!auth.valid) return auth.response;
 
   const url = new URL(req.url);
   const proposalId = url.searchParams.get('proposalId') || undefined;

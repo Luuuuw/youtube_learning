@@ -4,7 +4,7 @@
 import fs from 'fs';
 import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAuth, unauthorizedResponse } from '@/lib/auth-middleware';
+import { verifyAdmin, verifyAuth, unauthorizedResponse } from '@/lib/auth-middleware';
 import { flashcardDb, Dimension, SHARED_OWNER } from '@/lib/flashcard-db';
 import { getFavoriteFlashcardIds, setFlashcardFavorite } from '@/lib/flashcard-favorites';
 import { DATA_DIR } from '@/lib/data-dir';
@@ -149,7 +149,6 @@ export async function DELETE(req: NextRequest) {
   const auth = verifyAuth(req);
   if (!auth.valid) return unauthorizedResponse();
   const owner = auth.code!;
-  const isAdmin = auth.role === 'admin';
 
   const { searchParams } = new URL(req.url);
   const id = searchParams.get('id');
@@ -158,9 +157,12 @@ export async function DELETE(req: NextRequest) {
   const card = flashcardDb.getCard(id);
   if (!card) return NextResponse.json({ error: '卡片不存在' }, { status: 404 });
 
-  // 用户可删自己的卡；只有 admin 可删 ai 共享卡
-  if (card.owner !== owner && !(isAdmin && card.owner === SHARED_OWNER)) {
-    return NextResponse.json({ error: '无权限删除此卡片' }, { status: 403 });
+  if (card.owner !== owner) {
+    if (card.owner !== SHARED_OWNER) {
+      return NextResponse.json({ error: '无权限删除此卡片' }, { status: 403 });
+    }
+    const admin = verifyAdmin(req);
+    if (!admin.valid) return admin.response;
   }
 
   flashcardDb.deleteCard(id, card.owner);

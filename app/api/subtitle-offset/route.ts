@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
-import { verifyAuth, unauthorizedResponse, forbiddenResponse } from '@/lib/auth-middleware';
+import { verifyAdmin } from '@/lib/auth-middleware';
 import { atomicWriteJsonSync } from '@/lib/atomic-write';
 import { invalidateVideoCache } from '@/lib/videos';
 
@@ -10,9 +10,8 @@ const VALID_VIDEO_ID = /^[a-zA-Z0-9_-]+$/;
 const MAX_OFFSET_S = 5;
 
 export async function POST(req: NextRequest) {
-  const auth = verifyAuth(req);
-  if (!auth.valid) return unauthorizedResponse();
-  if (auth.role !== 'admin') return forbiddenResponse('需要管理员权限');
+  const admin = verifyAdmin(req);
+  if (!admin.valid) return admin.response;
 
   try {
     const body = await req.json();

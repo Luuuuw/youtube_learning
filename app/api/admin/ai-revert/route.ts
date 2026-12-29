@@ -1,13 +1,13 @@
 // POST /api/admin/ai-revert body {auditId: string}
 // 找 audit entry → 验是 'applied' 且有 snapshotPath → revert + logReverted
 import { NextRequest, NextResponse } from 'next/server';
-import { verifyAdmin, forbiddenResponse } from '@/lib/auth-middleware';
+import { verifyAdmin } from '@/lib/auth-middleware';
 import { findAuditById, listAudit, logReverted } from '@/lib/ai-audit-log';
 import { revertToSnapshot } from '@/lib/ai-snapshot';
 
 export async function POST(req: NextRequest) {
   const auth = verifyAdmin(req);
-  if (!auth.valid) return forbiddenResponse();
+  if (!auth.valid) return auth.response;
 
   let body: { auditId?: unknown };
   try { body = await req.json(); } catch { return NextResponse.json({ error: '无效 JSON' }, { status: 400 }); }

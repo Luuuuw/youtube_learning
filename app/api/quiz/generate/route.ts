@@ -1,6 +1,8 @@
 import { AI_MODELS } from '@/lib/ai-models';
 import { NextRequest, NextResponse } from 'next/server';
-import authSessions from '@/lib/auth-sessions';
+import { verifyAdmin } from '@/lib/auth-middleware';
+import { atomicWriteJsonSync } from '@/lib/atomic-write';
+import { getVideoById } from '@/lib/videos';
 import fs from 'fs';
 import path from 'path';
 
@@ -8,16 +10,6 @@ const MINIMAX_API_URL = AI_MODELS.minimax_chat.endpoint;
 const API_TIMEOUT_MS = 90_000;
 const CONTENT_DIR = path.join(process.cwd(), 'public', 'content');
 const VALID_VIDEO_ID = /^[a-zA-Z0-9_-]+$/;
-
-function verifyAuth(req: NextRequest): { valid: boolean; code?: string } {
-  const authHeader = req.headers.get('authorization');
-  if (!authHeader) return { valid: false };
-  const token = authHeader.replace('Bearer ', '');
-  const session = authSessions.get(token);
-  if (!session) return { valid: false };
-  if (Date.now() - session.createdAt > 7 * 24 * 60 * 60 * 1000) return { valid: false };
-  return { valid: true, code: session.code };
-}
 
 async function callMiniMax(messages: { role: string; content: string }[], apiKey: string): Promise<string> {
   const controller = new AbortController();
@@ -41,29 +33,17 @@ async function callMiniMax(messages: { role: string; content: string }[], apiKey
 }
 
 export async function POST(req: NextRequest) {
-  const auth = verifyAuth(req);
-  if (!auth.valid) {
-    return NextResponse.json({ error: '请先登录' }, { status: 401 });
-  }
+  const admin = verifyAdmin(req);
+  if (!admin.valid) return admin.response;
 
   try {
-    const { videoId, title, subtitles } = await req.json() as {
-      videoId?: string;
-      title?: string;
-      subtitles?: { id: number; text: string; startTime?: number; endTime?: number }[];
-    };
+    const { videoId } = await req.json() as { videoId?: unknown };
 
-    if (!videoId || !VALID_VIDEO_ID.test(videoId)) {
+    if (typeof videoId !== 'string' || !VALID_VIDEO_ID.test(videoId)) {
       return NextResponse.json({ error: '无效的视频ID' }, { status: 400 });
     }
-    if (!subtitles || !Array.isArray(subtitles) || subtitles.length < 5) {
-      return NextResponse.json({ error: '字幕数据不足，无法生成题目' }, { status: 400 });
-    }
-
-    const apiKey = process.env.MINIMAX_API_KEY;
-    if (!apiKey) {
-      return NextResponse.json({ error: 'AI 服务未配置' }, { status: 500 });
-    }
+    const video = getVideoById(videoId);
+    if (!video) return NextResponse.json({ error: '视频不存在' }, { status: 404 });
 
     const existingBankPath = path.join(CONTENT_DIR, videoId, 'quiz-bank.json');
     if (fs.existsSync(existingBankPath)) {
@@ -79,7 +59,16 @@ export async function POST(req: NextRequest) {
       } catch {}
     }
 
-    const sampledSubs = subtitles
+    const { title, subtitles } = video;
+    if (subtitles.length < 5) {
+      return NextResponse.json({ error: '字幕数据不足，无法生成题目' }, { status: 400 });
+    }
+    const apiKey = process.env.MINIMAX_API_KEY;
+    if (!apiKey) {
+      return NextResponse.json({ error: 'AI 服务未配置' }, { status: 500 });
+    }
+
+    const sampledSubs = subtitles.slice(0, 80)
       .filter(s => s.text && s.text.trim().length > 3 && typeof s.startTime === 'number' && typeof s.endTime === 'number')
       .sort(() => Math.random() - 0.5)
       .slice(0, 50);
@@ -233,9 +222,6 @@ ${subtitleText}
       throw new Error(`只生成了${questions.length}道题，题库至少需要12道`);
     }
 
-    const videoDir = path.join(CONTENT_DIR, videoId);
-    if (!fs.existsSync(videoDir)) fs.mkdirSync(videoDir, { recursive: true });
-
     const bankData = {
       videoId,
       title: title || '',
@@ -252,7 +238,7 @@ ${subtitleText}
       questions,
     };
 
-    fs.writeFileSync(existingBankPath, JSON.stringify(bankData, null, 2), 'utf-8');
+    atomicWriteJsonSync(existingBankPath, bankData);
 
     return NextResponse.json({
       message: '题库生成成功',

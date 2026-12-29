@@ -1,20 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
-import authSessions from '@/lib/auth-sessions';
+import { verifyAuth, unauthorizedResponse } from '@/lib/auth-middleware';
 import fs from 'fs';
 import path from 'path';
 
 const CONTENT_DIR = path.join(process.cwd(), 'public', 'content');
 const VALID_VIDEO_ID = /^[a-zA-Z0-9_-]+$/;
-
-function verifyAuth(req: NextRequest): { valid: boolean } {
-  const authHeader = req.headers.get('authorization');
-  if (!authHeader) return { valid: false };
-  const token = authHeader.replace('Bearer ', '');
-  const session = authSessions.get(token);
-  if (!session) return { valid: false };
-  if (Date.now() - session.createdAt > 7 * 24 * 60 * 60 * 1000) return { valid: false };
-  return { valid: true };
-}
 
 function shuffle<T>(arr: T[]): T[] {
   const a = [...arr];
@@ -26,10 +16,7 @@ function shuffle<T>(arr: T[]): T[] {
 }
 
 export async function POST(req: NextRequest) {
-  const auth = verifyAuth(req);
-  if (!auth.valid) {
-    return NextResponse.json({ error: '请先登录' }, { status: 401 });
-  }
+  if (!verifyAuth(req).valid) return unauthorizedResponse();
 
   try {
     const { videoId, count, stars } = await req.json() as {
@@ -44,7 +31,7 @@ export async function POST(req: NextRequest) {
 
     const bankPath = path.join(CONTENT_DIR, videoId, 'quiz-bank.json');
     if (!fs.existsSync(bankPath)) {
-      return NextResponse.json({ error: '该视频尚未生成题库，请先生成题库' }, { status: 404 });
+      return NextResponse.json({ error: '该视频暂未发布题库' }, { status: 404 });
     }
 
     const bank = JSON.parse(fs.readFileSync(bankPath, 'utf-8'));

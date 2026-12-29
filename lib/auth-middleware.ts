@@ -5,13 +5,12 @@ export interface AuthInfo {
   valid: boolean;
   code?: string;
   role?: 'admin' | 'guest';
+  mustChangePassword?: boolean;
 }
 
 export function verifyAuth(req: NextRequest): AuthInfo {
-  const authHeader = req.headers.get('authorization');
-  if (!authHeader) return { valid: false };
-
-  const token = authHeader.replace('Bearer ', '');
+  const token = /^Bearer (\S+)$/.exec(req.headers.get('authorization') ?? '')?.[1];
+  if (!token) return { valid: false };
   const result = AuthService.validateSession(token);
 
   if (!result.valid) {
@@ -21,14 +20,20 @@ export function verifyAuth(req: NextRequest): AuthInfo {
     return { valid: false };
   }
 
-  return { valid: true, code: result.session!.code, role: result.session!.role };
+  const session = result.session!;
+  return { valid: true, code: session.code, role: session.role, mustChangePassword: session.mustChangePassword };
 }
 
-export function verifyAdmin(req: NextRequest): AuthInfo {
+type AdminAuth =
+  | { valid: true; code: string; role: 'admin' }
+  | { valid: false; response: NextResponse };
+
+export function verifyAdmin(req: NextRequest): AdminAuth {
   const auth = verifyAuth(req);
-  if (!auth.valid) return auth;
-  if (auth.role !== 'admin') return { valid: false };
-  return auth;
+  if (!auth.valid || !auth.code) return { valid: false, response: unauthorizedResponse() };
+  if (auth.role !== 'admin') return { valid: false, response: forbiddenResponse('需要管理员权限') };
+  if (auth.mustChangePassword) return { valid: false, response: forbiddenResponse('请先修改临时密码') };
+  return { valid: true, code: auth.code, role: 'admin' };
 }
 
 export function unauthorizedResponse(msg = '请先登录') {

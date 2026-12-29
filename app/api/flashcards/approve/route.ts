@@ -7,7 +7,7 @@ import fs from 'fs';
 import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
 import { atomicWriteJsonSync } from '@/lib/atomic-write';
-import { verifyAdmin, unauthorizedResponse, forbiddenResponse } from '@/lib/auth-middleware';
+import { verifyAdmin } from '@/lib/auth-middleware';
 import { flashcardDb, SHARED_OWNER, type Flashcard } from '@/lib/flashcard-db';
 import { DATA_DIR } from '@/lib/data-dir';
 import { safeAiWrite, buildProposal } from '@/lib/safe-ai-write';
@@ -27,10 +27,7 @@ interface Body {
 
 export async function POST(req: NextRequest) {
   const auth = verifyAdmin(req);
-  if (!auth.valid) {
-    if (!auth.role) return unauthorizedResponse();
-    return forbiddenResponse();
-  }
+  if (!auth.valid) return auth.response;
 
   let body: Body;
   try {

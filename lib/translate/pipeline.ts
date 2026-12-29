@@ -32,12 +32,13 @@ const MAX_CONCURRENT = 2;
 
 export async function translateSubtitlesForVideo(
   videoId: string,
-  subtitles: Subtitle[]
+  subtitles: Subtitle[],
+  { replaceInvalidCache = false }: { replaceInvalidCache?: boolean } = {}
 ): Promise<Subtitle[]> {
   const zhVttPath = path.join(CONTENT_DIR, videoId, 'video.zh-Hans.vtt');
   const zhJsonPath = path.join(CONTENT_DIR, videoId, 'video.zh-Hans.json');
 
-  if (fs.existsSync(zhVttPath)) {
+  if (!replaceInvalidCache && fs.existsSync(zhVttPath)) {
     try {
       if (fs.existsSync(zhJsonPath)) {
         const jsonMap = JSON.parse(fs.readFileSync(zhJsonPath, 'utf-8'));

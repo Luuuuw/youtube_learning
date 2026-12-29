@@ -2,7 +2,7 @@ import { AUTH_CONSTANTS } from '@/lib/auth-constants';
 import { atomicWriteJsonSync } from '@/lib/atomic-write';
 import { DATA_DIR } from '@/lib/data-dir';
 
-export type AuthSession = { createdAt: number; code: string; role: 'admin' | 'guest'; mustChangePassword?: boolean };
+export type AuthSession = { id?: string; createdAt: number; code: string; role: 'admin' | 'guest'; mustChangePassword?: boolean };
 
 import fs from 'fs';
 import path from 'path';
@@ -33,12 +33,19 @@ if (!globalForSessions.__authSessions) {
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 
-export function persistSessions() {
+export function persistSessions(immediate = false) {
   if (saveTimer) clearTimeout(saveTimer);
+  const save = () => {
+    saveTimer = null;
+    atomicWriteJsonSync(SESSION_FILE, Array.from(authSessions.entries()));
+  };
+  if (immediate) {
+    save();
+    return;
+  }
   saveTimer = setTimeout(() => {
     try {
-      const entries = Array.from(authSessions.entries());
-      atomicWriteJsonSync(SESSION_FILE, entries);
+      save();
     } catch (err) {
       console.error('[auth-sessions] persistSessions 失败', err);
     }

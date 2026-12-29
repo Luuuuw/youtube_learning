@@ -1,8 +1,8 @@
+import { verifyAdmin } from '@/lib/auth-middleware';
 import { AI_MODELS } from '@/lib/ai-models';
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
-import authSessions from '@/lib/auth-sessions';
 import { translateVideoFromRawVtt } from '@/lib/translate';
 import { parseVtt } from '@/lib/vtt-parser';
 import { revalidatePath } from 'next/cache';
@@ -97,16 +97,6 @@ const QUIZ_SYSTEM_PROMPT = `# 视频英语测试题库生成系统
     }
   ]
 }`;
-
-function verifyAdmin(req: NextRequest): boolean {
-  const authHeader = req.headers.get('authorization');
-  if (!authHeader) return false;
-  const token = authHeader.replace('Bearer ', '');
-  const session = authSessions.get(token);
-  if (!session) return false;
-  if (Date.now() - session.createdAt > 7 * 24 * 60 * 60 * 1000) return false;
-  return session.role === 'admin';
-}
 
 interface StepResult {
   step: string;
@@ -441,9 +431,8 @@ async function processQuiz(videoId: string, apiKey: string): Promise<StepResult>
 }
 
 export async function POST(req: NextRequest) {
-  if (!verifyAdmin(req)) {
-    return NextResponse.json({ error: '需要管理员权限' }, { status: 403 });
-  }
+  const admin = verifyAdmin(req);
+  if (!admin.valid) return admin.response;
 
   try {
     const body = await req.json().catch(() => ({}));
@@ -681,8 +670,7 @@ async function processTagVideoForce(videoId: string, apiKey: string): Promise<St
 }
 
 export async function GET(req: NextRequest) {
-  if (!verifyAdmin(req)) {
-    return NextResponse.json({ error: '需要管理员权限' }, { status: 403 });
-  }
+  const admin = verifyAdmin(req);
+  if (!admin.valid) return admin.response;
   return NextResponse.json(getProgress());
 }

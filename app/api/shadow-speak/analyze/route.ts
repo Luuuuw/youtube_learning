@@ -1,6 +1,8 @@
 import { AI_MODELS } from '@/lib/ai-models';
 import { NextRequest, NextResponse } from 'next/server';
-import authSessions from '@/lib/auth-sessions';
+import { verifyAdmin } from '@/lib/auth-middleware';
+import { atomicWriteJsonSync } from '@/lib/atomic-write';
+import { getVideoById } from '@/lib/videos';
 import fs from 'fs';
 import path from 'path';
 
@@ -8,16 +10,6 @@ const MINIMAX_API_URL = AI_MODELS.minimax_chat.endpoint;
 const API_TIMEOUT_MS = 60_000;
 const CONTENT_DIR = path.join(process.cwd(), 'public', 'content');
 const VALID_VIDEO_ID = /^[a-zA-Z0-9_-]+$/;
-
-function verifyAuth(req: NextRequest): { valid: boolean; code?: string } {
-  const authHeader = req.headers.get('authorization');
-  if (!authHeader) return { valid: false };
-  const token = authHeader.replace('Bearer ', '');
-  const session = authSessions.get(token);
-  if (!session) return { valid: false };
-  if (Date.now() - session.createdAt > 7 * 24 * 60 * 60 * 1000) return { valid: false };
-  return { valid: true, code: session.code };
-}
 
 async function callMiniMax(messages: { role: string; content: string }[], apiKey: string): Promise<string> {
   const controller = new AbortController();
@@ -41,40 +33,47 @@ async function callMiniMax(messages: { role: string; content: string }[], apiKey
 }
 
 export async function POST(req: NextRequest) {
-  const auth = verifyAuth(req);
-  if (!auth.valid) {
-    return NextResponse.json({ error: '请先登录' }, { status: 401 });
-  }
+  const admin = verifyAdmin(req);
+  if (!admin.valid) return admin.response;
 
   try {
-    const { videoId, subtitle } = await req.json() as {
-      videoId?: string;
-      subtitle?: { text: string; startTime: number; endTime: number };
+    const { videoId, subtitle: cue } = await req.json() as {
+      videoId?: unknown;
+      subtitle?: { startTime?: number; endTime?: number };
     };
-
-    if (!videoId || !VALID_VIDEO_ID.test(videoId)) {
+    if (typeof videoId !== 'string' || !VALID_VIDEO_ID.test(videoId)) {
       return NextResponse.json({ error: '无效的视频ID' }, { status: 400 });
     }
-    if (!subtitle || !subtitle.text) {
-      return NextResponse.json({ error: '缺少字幕数据' }, { status: 400 });
+    if (!cue || typeof cue.startTime !== 'number' || typeof cue.endTime !== 'number' ||
+        !Number.isFinite(cue.startTime) || !Number.isFinite(cue.endTime)) {
+      return NextResponse.json({ error: '缺少有效的字幕时间' }, { status: 400 });
     }
+    const video = getVideoById(videoId);
+    if (!video) return NextResponse.json({ error: '视频不存在' }, { status: 404 });
+    const cueStart = cue.startTime;
+    const cueEnd = cue.endTime;
+    const subtitle = video.subtitles.find(item =>
+      Math.abs(item.startTime - cueStart) < 0.01 && Math.abs(item.endTime - cueEnd) < 0.01);
+    if (!subtitle || !subtitle.text.trim()) {
+      return NextResponse.json({ error: '未找到对应的原始字幕' }, { status: 404 });
+    }
+
+    const cachePath = path.join(CONTENT_DIR, videoId, 'shadow-tips.json');
+    const readTips = (): Record<string, unknown> => {
+      try {
+        return JSON.parse(fs.readFileSync(cachePath, 'utf-8')) ?? {};
+      } catch {
+        return {};
+      }
+    };
+
+    const cacheKey = `${subtitle.startTime.toFixed(2)}-${subtitle.endTime.toFixed(2)}`;
+    const cached = readTips()[cacheKey];
+    if (cached) return NextResponse.json({ analysis: cached, fromCache: true });
 
     const apiKey = process.env.MINIMAX_API_KEY;
     if (!apiKey) {
       return NextResponse.json({ error: 'AI 服务未配置' }, { status: 500 });
-    }
-
-    const cachePath = path.join(CONTENT_DIR, videoId, 'shadow-tips.json');
-    let cachedTips: Record<string, unknown> = {};
-    if (fs.existsSync(cachePath)) {
-      try {
-        cachedTips = JSON.parse(fs.readFileSync(cachePath, 'utf-8'));
-      } catch {}
-    }
-
-    const cacheKey = `${subtitle.startTime.toFixed(2)}-${subtitle.endTime.toFixed(2)}`;
-    if (cachedTips[cacheKey]) {
-      return NextResponse.json({ analysis: cachedTips[cacheKey], fromCache: true });
     }
 
     const duration = subtitle.endTime - subtitle.startTime;
@@ -174,10 +173,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    cachedTips[cacheKey] = analysis;
-    const videoDir = path.join(CONTENT_DIR, videoId);
-    if (!fs.existsSync(videoDir)) fs.mkdirSync(videoDir, { recursive: true });
-    fs.writeFileSync(cachePath, JSON.stringify(cachedTips, null, 2), 'utf-8');
+    atomicWriteJsonSync(cachePath, { ...readTips(), [cacheKey]: analysis });
 
     return NextResponse.json({ analysis, fromCache: false });
   } catch (e: unknown) {
