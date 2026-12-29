@@ -128,11 +128,12 @@ const StagePlayer = forwardRef<Player, {
   source: ListeningEpisode['media']['trail'];
   normalOnly: boolean;
   minimal: boolean;
+  startLabel?: string;
   compact: boolean;
   initialSlice?: Slice;
   onTime: (value: number) => void;
   onComplete: (sliceIndex?: number) => void;
-}>(function StagePlayer({ clip, source, normalOnly, minimal, compact, initialSlice, onTime, onComplete }, handle) {
+}>(function StagePlayer({ clip, source, normalOnly, minimal, startLabel = '播放原声', compact, initialSlice, onTime, onComplete }, handle) {
   const ref = useRef<HTMLVideoElement>(null);
   const started = useRef(false);
   const selection = useRef<Slice | null>(initialSlice ?? null);
@@ -245,7 +246,7 @@ const StagePlayer = forwardRef<Player, {
       <div className="mt-2 flex min-h-11 items-center gap-3 sm:gap-4">
         <button type="button" onClick={() => play(false)} className="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-sm pr-2 text-sm text-[#eee7d8] hover:text-[#ffdc98]">
           {phase === 'playing' ? <Pause size={16} /> : <Play size={16} />}
-          {phase === 'playing' ? '暂停' : phase === 'loading' ? '取消加载' : phase === 'error' ? '重试播放' : time >= rangeEnd - .025 ? '重播原声' : time > rangeStart + .08 ? '继续播放' : '播放原声'}
+          {phase === 'playing' ? '暂停' : phase === 'loading' ? '取消加载' : phase === 'error' ? '重试播放' : time >= rangeEnd - .025 ? '重播原声' : time > rangeStart + .08 ? '继续播放' : startLabel}
         </button>
         <div className="min-w-0 flex-1">{compact && <Waveform peaks={clip.waveform} progress={progress} />}</div>
         {!minimal && <button type="button" onClick={() => play(true)} aria-label="从头重播整段" title="从头重播整段" className="grid h-11 w-10 shrink-0 place-items-center text-[#d4cbb7] hover:bg-white/10"><RotateCcw size={16} /></button>}
@@ -389,7 +390,7 @@ export default function ImmersiveLesson({ account, lesson }: { account: string; 
           <h1 ref={heading} tabIndex={-1} className={stage === 'clue' ? "text-sm text-[#c7cbbb] outline-none" : "text-balance font-serif text-3xl leading-tight outline-none sm:text-5xl"}>{title}</h1>
         </header>
 
-        {media && <StagePlayer key={stage} ref={player} clip={media} source={stage === 'transfer' ? episode.media.kitchen : episode.media.trail} normalOnly={stage === 'repeat'} minimal={stage === 'first' || stage === 'repeat'} compact={stage === 'clue'} initialSlice={stage === 'clue' ? focusSlice : undefined} onTime={setClock} onComplete={finishPlayback} />}
+        {media && <StagePlayer key={stage} ref={player} clip={media} source={stage === 'transfer' ? episode.media.kitchen : episode.media.trail} normalOnly={stage === 'repeat'} minimal={stage === 'first' || stage === 'repeat'} startLabel={stage === 'first' ? '听原声' : undefined} compact={stage === 'clue'} initialSlice={stage === 'clue' ? focusSlice : undefined} onTime={setClock} onComplete={finishPlayback} />}
 
         <div key={'interaction-' + stage} className={styles.arrive + " mt-4 sm:mt-5"}>
           {responseStage && (
@@ -397,7 +398,7 @@ export default function ImmersiveLesson({ account, lesson }: { account: string; 
               {stage === 'first' && (
                 <div className="mb-2 space-y-1">
                   <p id="listening-note-method" className="text-sm leading-relaxed text-[#c7cbbb]">
-                    只记卡住的一小段。用「｜」标你以为的词界，用「?」标拿不准的地方。
+                    只记卡住的几个音。觉得两个词在这里分开，就加「｜」。拿不准就加「?」。
                   </p>
                   <details className="text-xs leading-relaxed text-[#b8beaf]">
                     <summary className="w-fit cursor-pointer py-1 text-[#e2bd77] hover:text-[#ffdc98]">看一个例子</summary>
@@ -420,7 +421,7 @@ export default function ImmersiveLesson({ account, lesson }: { account: string; 
                 readOnly={stage === 'transfer' && Boolean(session.transferJudgment)}
                 maxLength={1200}
                 onChange={event => setDraft(event.target.value)}
-                placeholder={stage === 'repeat' ? '这次你在哪里断开？' : '随手记…'}
+                placeholder={stage === 'repeat' ? '这次你在哪里断开？' : stage === 'first' ? '拼不出单词也可以按声音写' : '随手记…'}
                 className={styles.notepad + " block min-h-11 w-full max-w-[32rem] resize-none overflow-hidden px-0 py-2 text-base leading-relaxed text-[#f2ede2] placeholder:text-[#a8afa2] focus:outline-none"}
               />
             </div>
